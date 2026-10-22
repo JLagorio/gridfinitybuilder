@@ -53,7 +53,7 @@ export const mm = (v: number) => (Math.abs(v * 10 - Math.round(v * 10)) < 1e-6 ?
 
 /** The tabs, in order; the board's own (its fit, its slot width) is the attachment itself, the others print beside it. */
 export function fitTabs(o: FitTestOptions, ctx: MountCtx): FitTab[] {
-  if (o.steps === 5)
+  if (o.steps === 5 && !ctx.native)
     return [-2, -1, 0, 1, 2].map((k) => {
       const slotW = k ? r2(ctx.slotW + k / 10) : ctx.slotW;
       return { fit: ctx.fit, slotW, text: mm(slotW), notches: k + 3 };
@@ -69,8 +69,9 @@ const own = (t: FitTab, ctx: MountCtx) => t.fit === ctx.fit && t.slotW === ctx.s
 
 export function fitTabLayout(ctx: MountCtx) {
   const h = minHeight(ctx) + 4;
-  const m = backMounts(FIT_TAB.w, h, ctx, { rows: 1, columns: 1 });
-  return { w: FIT_TAB.w, h, depth: FIT_TAB.depth, anchor: m.anchor, mounts: m.mounts, pose: 'upright' as const };
+  const width = ctx.native ? ctx.slotW + 4 : FIT_TAB.w;
+  const m = backMounts(width, h, ctx, { rows: 1, columns: 1 });
+  return { w: width, h, depth: FIT_TAB.depth, anchor: m.anchor, mounts: m.mounts, pose: 'upright' as const };
 }
 
 /** The board's own tab (the attachment's body). */
@@ -92,14 +93,14 @@ registerAttachment<FitTestOptions>({
       .filter((t) => !own(t, ctx))
       .map((tab) => {
         const c = tabCtx(tab, ctx);
-        const key = o.steps === 5 ? `w${tab.slotW}` : tab.fit;
+        const key = o.steps === 5 && !ctx.native ? `w${tab.slotW}` : tab.fit;
         return {
           key,
-          name: o.steps === 5 ? `Fit test tab (${tab.text} mm slots)` : `Fit test tab (${tab.fit})`,
+          name: o.steps === 5 && !ctx.native ? `Fit test tab (${tab.text} mm slots)` : `Fit test tab (${tab.fit})`,
           spec: { tab },
           ...printedSize(fitTabLayout(c), c),
         };
       });
-    return o.gauge ? [...tabs, { key: 'gauge', name: 'Thickness gauge', spec: { gauge: true }, ...gaugeSize() }] : tabs;
+    return o.gauge && !ctx.native ? [...tabs, { key: 'gauge', name: 'Thickness gauge', spec: { gauge: true }, ...gaugeSize() }] : tabs;
   },
 });

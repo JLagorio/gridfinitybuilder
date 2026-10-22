@@ -253,4 +253,4 @@ export function slotsUnder(p: Pick<WallPlacement, 'x' | 'y' | 'ok' | 'layout'>, 
   return (x: number, y: number) => fitsAt(keys, one, board.ctx, ox + x, oy + y);
 }
 
-setLoadNote((a, def, opts, ctx, has) => loadWarning(loadCheck(a, def, opts, ctx, has)));
+setLoadNote((a, def, opts, ctx, has) => ctx.native ? null : loadWarning(loadCheck(a, def, opts, ctx, has)));

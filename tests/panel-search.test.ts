@@ -105,7 +105,9 @@ describe('panel search index', () => {
     expect(hits(DRAWER_INDEX, 'obstacle')).toEqual(['blocked']);
     expect(hits(DRAWER_INDEX, 'cleat')).toEqual(['enclosure']);
     expect(hits(PRINT_INDEX, 'nozzle')).toEqual(['nozzle']);
-    expect(hits(PRINT_INDEX, 'reprint')).toEqual(['only-changed']);
+    expect(hits(PRINT_INDEX, 'reprint')).toEqual(['only-changed', 'print-pieces']);
+    expect(hits(PRINT_INDEX, 'calibration')).toEqual(['nozzle']);
+    expect(hits(PRINT_INDEX, 'failed')).toEqual(['checks', 'print-pieces']);
     expect(hits(PRINT_INDEX, 'magnets')).toEqual(['bom']);
     expect(hits(PRINT_INDEX, 'add a printer')).toEqual(['more-printers']);
     expect(hits(PRINT_INDEX, 'share link')).toEqual(['project']);

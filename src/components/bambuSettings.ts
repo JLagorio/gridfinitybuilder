@@ -1,9 +1,10 @@
-/** The printer's Bambu Studio project settings (public/bambu/<printer>.json), if there are any. */
-export async function bambuSettings(printerId: string): Promise<string | undefined> {
-  try {
-    const res = await fetch(`${import.meta.env.BASE_URL}bambu/${printerId}.json`);
-    return res.ok ? await res.text() : undefined;
-  } catch {
-    return undefined;
-  }
+import type { PrintSetup } from '../lib/layout/plan';
+import { withPrintProfileSettings, type BambuProfileBundle } from '../lib/export/bambu';
+
+/** Missing settings stop an export; they must never silently select the wrong nozzle/material. */
+export async function bambuSettings(printerId: string, setup?: PrintSetup): Promise<string | undefined> {
+  const url = setup ? `bambu/profiles/${printerId}-${setup.nozzle ?? 0.4}.json` : `bambu/${printerId}.json`;
+  const res = await fetch(`${import.meta.env.BASE_URL}${url}`);
+  if (!res.ok) throw new Error('Printer presets could not be loaded. Reconnect or reload Gridfit, then export again.');
+  return setup ? withPrintProfileSettings(await res.json() as BambuProfileBundle, setup) : await res.text();
 }

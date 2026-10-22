@@ -11,6 +11,7 @@ import { planLidQr } from './geometry/lid';
 import { qrInlaid } from './geometry/qrCode';
 import { filamentFor } from './bom';
 import { wallInlaid } from './wall/board';
+import { profileCatalog } from './printProfiles';
 
 /**
  * Print checks for multi-colour (colours.ts), printability.ts style: one
@@ -209,7 +210,7 @@ export function colourChecks(job: PrintJob, setup: PrintSetup, estimates: readon
     if (whole) add({ rule: 'colour-slots', severity: 'info', part: 'Parts', message: `${whole} part${whole === 1 ? ' prints' : 's print'} as one body in its own colour (it can't be split by surface).` });
   }
 
-  // Materials other than PLA in a Bambu project.
+  // Real compatible presets are exported; mixed materials still deserve a check.
   if (printer.bambu) {
     const used = new Set(plateSlots.flat());
     const other = paletteOf(setup, Math.max(1, ...used)).flatMap((f, i) => (used.has(i + 1) && f.material && f.material !== 'PLA' ? [`slot ${i + 1} (${f.material})`] : []));
@@ -218,7 +219,7 @@ export function colourChecks(job: PrintJob, setup: PrintSetup, estimates: readon
         rule: 'colour-material',
         severity: 'info',
         part: 'Bambu project',
-        message: `The project starts every filament as PLA Basic: pick the right preset for ${other.join(', ')} in Bambu Studio before slicing.`,
+        message: profileCatalog(setup) ? `Material presets are included for ${other.join(', ')}. Check that materials sharing a part bond together and suit the printer before slicing.` : `No compatible material presets are available for this nozzle. Choose a supported profile before exporting.`,
       });
     }
   }

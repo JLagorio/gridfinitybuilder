@@ -18,25 +18,6 @@ export function GridBoardPanel({ job }: { job: PrintJob }) {
   return kind === 'multiboard' ? <MultiboardPanel job={job} /> : <OpenGridPanel job={job} />;
 }
 
-/** The board's Attachments tab: these boards take their own systems' accessories. */
-export function GridBoardAttachments() {
-  const kind = useStore((s) => s.drawer.enclosure) as GridBoardKind;
-  const og = kind === 'opengrid';
-  return (
-    <Section title="Attachments">
-      <p className="muted">
-        {og
-          ? 'An openGrid board takes openGrid’s own snaps and the accessories made for them (Multiconnect ones too, on Multiconnect snaps). Gridfit’s attachments are made for Skådis-pattern boards.'
-          : 'A Multiboard board takes Multiboard’s own snaps, bolts and pegboard accessories. Gridfit’s attachments are made for Skådis-pattern boards.'}
-      </p>
-      <p className="muted small">
-        Going the other way? On a Skådis board, the “Other systems’ accessories” plate (Attachments, adapters) carries{' '}
-        {og ? 'openConnect or Multiconnect' : 'Multiconnect or Multipoint'} heads, so {og ? 'openGrid' : 'Multiboard'} accessories hang there too.
-      </p>
-    </Section>
-  );
-}
-
 /** Name, size in squares, and what the board comes to: both boards have these. */
 function BoardHead({
   job,

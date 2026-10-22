@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { createJSONStorage, persist } from 'zustand/middleware';
+import { projectStorage } from './projectStorage';
 import { DEFAULT_PROJECT, binCellsAt, type NamedDrawer, type PlacedBin, type ProjectState } from '../lib/project';
 import { DEFAULT_BIN, binInnerSize, sanitizeBin, type BinOptions } from '../lib/geometry/bin';
 import { DEFAULT_BASEPLATE, type BaseplateOptions } from '../lib/geometry/baseplate';
@@ -754,6 +755,7 @@ export const useStore = create<Store>()(
     }),
     {
       name: 'gridfit-project',
+      storage: createJSONStorage(() => projectStorage),
       version: 3,
       partialize: persisted,
       // Version 1 had no drawer list; merge() below builds it from the top-level drawer. Before 3 a board's attachments

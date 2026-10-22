@@ -6,6 +6,7 @@ import { bedText, usableBed } from '../lib/bedfit';
 import { MAX_PRINTERS, baseplatePicked, biggestPrinter, printerNames } from '../lib/layout/fleet';
 import { addPrinter, removePrinter, setBaseplatePrinter, setPrinterAt } from '../state/printers';
 import './printers.css';
+import { PrinterProfileFields } from './PrinterProfileFields';
 
 /** The printer list, as the model pickers show it. */
 export const PRINTER_OPTIONS = PRINTERS.map((p) => ({
@@ -36,6 +37,7 @@ export function MorePrinters() {
             </button>
           </div>
           <Combobox label="Model" value={p.printerId} options={PRINTER_OPTIONS} onChange={(printerId) => setPrinterAt(i + 1, { printerId })} />
+          <PrinterProfileFields printerIndex={i + 1} />
           {p.printerId === 'custom' && (
             <div className="row3">
               <LengthInput label="Bed X" value={p.bedW} min={80} max={1000} onChange={(bedW) => setPrinterAt(i + 1, { bedW })} />

@@ -368,7 +368,7 @@ export const PRINT_INDEX: FindEntry[] = [
     words: ['printers'],
     children: [
       { id: 'printer-model', title: 'Model', words: ['printer', 'model', 'bambu', 'prusa', 'creality', 'voron', 'bed', 'bed size', 'custom', 'build volume'] },
-      { id: 'nozzle', title: 'Nozzle', words: ['nozzle', '0.2', '0.4', '0.6', '0.8', 'line width', 'print checks'] },
+      { id: 'nozzle', title: 'Nozzle, process & material', words: ['nozzle', '0.2', '0.4', '0.6', '0.8', 'line width', 'print checks', 'process', 'profile', 'material', 'pla', 'petg', 'abs', 'asa', 'tpu', 'fine', 'draft', 'calibration', 'remembered fit', 'too tight', 'too loose'] },
       { id: 'bed-margin', title: 'Edge margin', words: ['margin', 'edge', 'brim', 'usable bed'], basic: false },
       { id: 'part-spacing', title: 'Part spacing', words: ['spacing', 'gap', 'between parts', 'distance'], basic: false },
       {
@@ -432,6 +432,7 @@ export const PRINT_INDEX: FindEntry[] = [
       },
     ],
   },
+  { id: 'print-pieces', title: 'Individual pieces', words: ['piece', 'individual', 'single', 'part', 'tile', 'lid', 'divider', 'failed', 'failure', 'reprint', 'print only', 'select', 'download', 'history', 'results'] },
   { id: 'plates', title: 'Plates', words: ['plate', 'plates', 'download', '3mf', 'stl', 'step', 'printed', 'mark as printed', 'show'] },
   {
     id: 'split',

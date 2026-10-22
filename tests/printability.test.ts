@@ -435,12 +435,12 @@ describe('baseplates and the printer', () => {
     expect(drawerChecks(DEFAULT_DRAWER, { ...DEFAULT_BASEPLATE, connector: 'pin' }, { nozzle: 0.6 })).toEqual([]);
   });
 
-  it('a big nozzle on bin walls, and a Bambu project set up for 0.4', () => {
+  it('warns about big-nozzle walls while exports now use the selected nozzle', () => {
     const s = { ...DEFAULT_SETUP, nozzle: 0.6 };
-    expect(rules(setupChecks(s, { bins: true }))).toEqual(['nozzle-walls', 'bambu-nozzle']);
-    expect(rules(setupChecks(s, { bins: false }))).toEqual(['bambu-nozzle']);
+    expect(rules(setupChecks(s, { bins: true }))).toEqual(['nozzle-walls']);
+    expect(rules(setupChecks(s, { bins: false }))).toEqual([]);
     expect(setupChecks({ ...s, printerId: 'prusa-mk4s' }, { bins: false })).toEqual([]);
-    expect(setupChecks({ ...DEFAULT_SETUP, nozzle: 0.2 }, { bins: true }).map((c) => c.rule)).toEqual(['bambu-nozzle']);
+    expect(setupChecks({ ...DEFAULT_SETUP, nozzle: 0.2 }, { bins: true }).map((c) => c.rule)).toEqual([]);
   });
 
   it('project checks follow what is printed', () => {

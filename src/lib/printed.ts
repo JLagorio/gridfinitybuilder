@@ -30,9 +30,35 @@ export interface PrintedRecord {
    * these parts first, and one whose fingerprint has moved on shows as changed.
    */
   parts: Record<string, string>;
+  /** An explicitly failed piece cannot borrow a successful print of an identical part. */
+  failures?: Record<string, { fingerprint: string; at: number }>;
+  /** Recent outcomes, including individual pieces of a partly successful plate. */
+  history?: PrintAttempt[];
 }
 
+export interface PrintAttempt {
+  at: number;
+  outcome: 'printed' | 'failed';
+  parts: { id: string; name: string; fingerprint: string }[];
+}
+
+export const failedPart = (part: JobPart, rec: PrintedRecord) => rec.failures?.[partId(part)]?.fingerprint === fingerprint(part.meshKey);
+
 export const NO_PRINTS: PrintedRecord = { counts: {}, parts: {} };
+
+/** Full relevant scope, without meshes, for allocating prints when the UI shows only selected bins. */
+export interface PrintCoverage {
+  drawers: string[];
+  parts: { id: string; fingerprint: string }[];
+}
+
+export function printCoverage(job: Pick<PrintJob, 'plates' | 'parts' | 'drawers'>): PrintCoverage {
+  const keys = [...new Set(job.plates.flatMap((pl) => pl.placements.map((p) => p.key)))];
+  return {
+    drawers: job.drawers.map((d) => d.id),
+    parts: keys.map((key) => ({ id: partId(job.parts[key]), fingerprint: fingerprint(job.parts[key].meshKey) })),
+  };
+}
 
 export const hasPrints = (r: PrintedRecord | null | undefined) => !!r && Object.keys(r.counts).length > 0;
 
@@ -87,56 +113,87 @@ export function partId(part: Pick<JobPart, 'key' | 'drawer'>): string {
  * the parts it names (with the fingerprint they have now) first, then the
  * others in plate order. Prints of drawers that aren't in the job stay theirs.
  */
-export function coveredParts(job: Pick<PrintJob, 'plates' | 'parts' | 'drawers'>, rec: PrintedRecord): Set<string> {
+export function coveredParts(job: Pick<PrintJob, 'plates' | 'parts' | 'drawers' | 'coverage'>, rec: PrintedRecord): Set<string> {
   const out = new Set<string>();
   if (!hasPrints(rec)) return out;
   const keys = job.plates.flatMap((pl) => pl.placements.map((p) => p.key));
+  const scope = job.coverage ?? printCoverage(job);
+  const covered = new Set<string>();
   const left = new Map(Object.entries(rec.counts));
-  const drawers = new Set(job.drawers.map((d) => d.id));
+  const drawers = new Set(scope.drawers);
   for (const [id, f] of Object.entries(rec.parts)) {
     const at = id.indexOf('/');
     if (at > 0 && !drawers.has(id.slice(0, at)) && (left.get(f) ?? 0) > 0) left.set(f, left.get(f)! - 1);
   }
-  const take = (k: string) => {
-    const f = fingerprint(job.parts[k].meshKey);
+  const take = ({ id, fingerprint: f }: PrintCoverage['parts'][number]) => {
+    if (rec.failures?.[id]?.fingerprint === f) return;
     const n = left.get(f) ?? 0;
     if (n <= 0) return;
     left.set(f, n - 1);
-    out.add(k);
+    covered.add(id);
   };
-  for (const k of keys) if (rec.parts[partId(job.parts[k])] === fingerprint(job.parts[k].meshKey)) take(k);
-  for (const k of keys) if (!out.has(k)) take(k);
+  for (const p of scope.parts) if (rec.parts[p.id] === p.fingerprint) take(p);
+  for (const p of scope.parts) if (!covered.has(p.id)) take(p);
+  for (const k of keys) if (covered.has(partId(job.parts[k]))) out.add(k);
   return out;
 }
 
 /** The job's parts on plates that the record covers (planPrint sets `job.printed`). */
 export const printedOn = (job: PrintJob, rec: PrintedRecord): Set<string> => (job.printed ? new Set(job.printed) : coveredParts(job, rec));
 
+/** Include pieces hidden by a manual selection or by Only what's changed when recording their result. */
+export const printableKeys = (job: PrintJob) => [...new Set(job.selectable ?? [...job.plates.flatMap((p) => p.placements.map((v) => v.key)), ...(job.leftOut ?? [])])].filter((k) => job.parts[k]);
+export function allPrintedOn(job: PrintJob, rec: PrintedRecord): Set<string> {
+  const placements = printableKeys(job).map((key) => ({ key, x: 0, y: 0, w: job.parts[key].w, d: job.parts[key].d, rotated: false }));
+  return coveredParts({ ...job, plates: [{ name: '', group: 'bins', placements }] }, rec);
+}
+
 /** The record with a print more (`by` 1) of every part on these plates it doesn't cover yet, or without the prints (-1) that cover them. */
-function count(rec: PrintedRecord, job: PrintJob, plates: number[], by: 1 | -1): PrintedRecord {
-  const covered = printedOn(job, rec);
+function countParts(rec: PrintedRecord, job: PrintJob, keys: readonly string[], by: 1 | -1): PrintedRecord {
+  const covered = allPrintedOn(job, rec);
   const counts = { ...rec.counts };
   const parts = { ...rec.parts };
-  for (const i of plates) {
-    for (const p of job.plates[i]?.placements ?? []) {
-      if (covered.has(p.key) === by > 0) continue;
-      const part = job.parts[p.key];
+  const failures = { ...rec.failures };
+  for (const key of new Set(keys)) {
+      const part = job.parts[key];
+      if (!part) continue;
+      delete failures[partId(part)];
+      if (covered.has(key) === by > 0) continue;
       const f = fingerprint(part.meshKey);
       const id = partId(part);
       if ((counts[f] = (counts[f] ?? 0) + by) < 1) delete counts[f];
       if (by > 0) parts[id] = f;
       else if (parts[id] === f) delete parts[id];
-      covered[by > 0 ? 'add' : 'delete'](p.key);
-    }
+      covered[by > 0 ? 'add' : 'delete'](key);
   }
-  return { counts, parts };
+  const { failures: _failures, ...rest } = rec;
+  return { ...rest, counts, parts, ...(Object.keys(failures).length ? { failures } : {}) };
 }
 
+const plateKeys = (job: PrintJob, plates: number[]) => plates.flatMap((i) => job.plates[i]?.placements.map((p) => p.key) ?? []);
+
 /** The record with a print of every part on these plates that isn't covered yet. */
-export const markPrinted = (rec: PrintedRecord, job: PrintJob, plates: number[]) => count(rec, job, plates, 1);
+export const markPrinted = (rec: PrintedRecord, job: PrintJob, plates: number[]) => countParts(rec, job, plateKeys(job, plates), 1);
 
 /** The record without the prints that cover parts on these plates. */
-export const unmarkPrinted = (rec: PrintedRecord, job: PrintJob, plates: number[]) => count(rec, job, plates, -1);
+export const unmarkPrinted = (rec: PrintedRecord, job: PrintJob, plates: number[]) => countParts(rec, job, plateKeys(job, plates), -1);
+
+/** Record an outcome for precisely these pieces; selection never implies their lids or neighbours. */
+export function recordParts(rec: PrintedRecord, job: PrintJob, keys: readonly string[], outcome: PrintAttempt['outcome'], at = Date.now()): PrintedRecord {
+  const valid = [...new Set(keys)].filter((k) => job.parts[k]);
+  if (!valid.length) return rec;
+  const next = countParts(rec, job, valid, outcome === 'printed' ? 1 : -1);
+  if (outcome === 'failed') {
+    next.failures = { ...next.failures };
+    for (const k of valid) next.failures[partId(job.parts[k])] = { fingerprint: fingerprint(job.parts[k].meshKey), at };
+  }
+  next.history = [...(rec.history ?? []), {
+    at, outcome, parts: valid.map((k) => ({ id: partId(job.parts[k]), name: job.parts[k].name, fingerprint: fingerprint(job.parts[k].meshKey) })),
+  }].slice(-100);
+  return next;
+}
+
+export const resetParts = (rec: PrintedRecord, job: PrintJob, keys: readonly string[]) => countParts(rec, job, keys, -1);
 
 /** Bins of a drawer's job with something to show: printed, or printed before and changed since. */
 export function binPrintMarks(job: PrintJob, rec: PrintedRecord): Record<string, 'printed' | 'changed'> {
@@ -168,5 +225,20 @@ export function cleanPrinted(saved: unknown): PrintedRecord {
   if (r.parts && typeof r.parts === 'object') {
     for (const [k, v] of Object.entries(r.parts).slice(0, 50000)) if (k.length <= 200 && typeof v === 'string' && ok(v)) parts[k] = v;
   }
-  return { counts, parts };
+  const failures: NonNullable<PrintedRecord['failures']> = {};
+  if (r.failures && typeof r.failures === 'object') {
+    for (const [k, v] of Object.entries(r.failures).slice(0, 50000)) {
+      const f = v as { fingerprint?: unknown; at?: unknown } | null;
+      if (k.length <= 200 && f && typeof f.fingerprint === 'string' && ok(f.fingerprint) && typeof f.at === 'number' && Number.isFinite(f.at) && f.at >= 0)
+        failures[k] = { fingerprint: f.fingerprint, at: f.at };
+    }
+  }
+  const history: PrintAttempt[] = [];
+  if (Array.isArray(r.history)) for (const entry of r.history.slice(-100)) {
+    if (!entry || (entry.outcome !== 'printed' && entry.outcome !== 'failed') || !Number.isFinite(entry.at) || entry.at < 0 || !Array.isArray(entry.parts)) continue;
+    const list = entry.parts.filter((p: PrintAttempt['parts'][number]) => p && typeof p.id === 'string' && p.id.length <= 200 && typeof p.name === 'string' && typeof p.fingerprint === 'string' && ok(p.fingerprint))
+      .slice(0, 5000).map((p: PrintAttempt['parts'][number]) => ({ id: p.id, name: p.name.slice(0, 200), fingerprint: p.fingerprint }));
+    if (list.length) history.push({ at: entry.at, outcome: entry.outcome, parts: list });
+  }
+  return { counts, parts, ...(Object.keys(failures).length ? { failures } : {}), ...(history.length ? { history } : {}) };
 }

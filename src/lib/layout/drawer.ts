@@ -126,6 +126,8 @@ export function effectiveSize(primary: number, samples: number[] = []): number {
 }
 
 export interface GridLayout {
+  /** Job's measured foot clearance per side; used by generated bins, not by the baseplate. */
+  binFitClearance?: number;
   /** Final baseplate outer size. */
   plateW: number;
   plateD: number;

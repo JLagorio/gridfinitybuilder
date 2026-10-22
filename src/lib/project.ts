@@ -1,3 +1,4 @@
+import { calibrationClearance } from './printProfiles';
 import {
   DEFAULT_BASEPLATE,
   baseplateHeight,
@@ -74,7 +75,7 @@ import {
 import type { PieceDef } from './layout/split';
 import { DEFAULT_MOTION, findPrinter } from './printers';
 import { baseplatePicked, baseplatePrinter, jobPrinters, printerNames, printerSetup, roughSeconds, shareOut, usableArea, type ShareItem } from './layout/fleet';
-import { coveredParts, hasPrints, type PrintedRecord } from './printed';
+import { coveredParts, hasPrints, partId, printCoverage, type PrintCoverage, type PrintedRecord } from './printed';
 import {
   buildEnclosurePart,
   buildEnclosurePiece,
@@ -288,6 +289,12 @@ export interface PrintJob {
   printed?: string[];
   /** Parts left out because they're printed already ("only what's changed"). */
   leftOut?: string[];
+  /** All printable parts before a manual piece selection, so the picker can add pieces back. */
+  selectable?: string[];
+  /** A manual selection is active (including an empty selection). Overrides Only what's changed. */
+  picked?: string[];
+  /** Allocate successful prints against this complete scope, even when only selected bins are shown. */
+  coverage?: PrintCoverage;
   /** Multi-colour (colours.ts): the setup's colour fields the exports and estimates go by; unset when it's off. */
   colours?: ColourSetupFields;
 }
@@ -298,6 +305,10 @@ export interface PlanPrintOptions {
   printed?: PrintedRecord;
   /** Leave out the parts `printed` covers and pack only the rest. */
   onlyChanged?: boolean;
+  /** Print exactly these canonical part ids (printed.ts partId), including previously printed pieces. */
+  onlyParts?: readonly string[];
+  /** The complete relevant drawers before a selected-bin filter, for identical-part print accounting. */
+  coverageDrawers?: readonly NamedDrawer[];
   /** A part's print seconds on printer `i` (start sequence left out) once it's sliced, for sharing parts out between printers. */
   seconds?: (part: JobPart, printer: number) => number | undefined;
   /** Every drawer in the project, when only some are planned: a board's attachment that holds a bin finds it there (wall/follow.ts). */
@@ -318,7 +329,8 @@ const ANY_BED = 100_000;
 
 export function pieceMeshKey(layout: GridLayout, piece: PieceDef, o: BaseplateOptions, connectors: ConnectorSite[] = []) {
   const id = o.pieceNumbers ? piece.id : 0; // numbered pieces are all different
-  return `piece|${JSON.stringify([layout, piece.x0, piece.y0, piece.x1, piece.y1, piece.cells, piece.outer, geometryOf(o), connectors, id])}`;
+  const { binFitClearance: _fit, ...plateLayout } = layout;
+  return `piece|${JSON.stringify([plateLayout, piece.x0, piece.y0, piece.x1, piece.y1, piece.cells, piece.outer, geometryOf(o), connectors, id])}`;
 }
 
 /** Baseplate options without what isn't geometry (its colour), so a colour never changes a mesh. */
@@ -351,7 +363,8 @@ export function binCellsAt(layout: GridLayout, b: PlacedBin): BinCells | undefin
  */
 export function binSpec(layout: GridLayout, b: PlacedBin): Extract<MeshSpec, { kind: 'bin' }> {
   const cells = binCellsAt(layout, b);
-  const opts = resolveQrText(resolveContentLabels(b.opts, b), b, cells);
+  const resolved = resolveQrText(resolveContentLabels(b.opts, b), b, cells);
+  const opts = layout.binFitClearance ? { ...resolved, fitClearance: layout.binFitClearance } : resolved;
   return { kind: 'bin', key: `bin|${binKey(opts, cells)}`, opts, cells };
 }
 
@@ -405,13 +418,27 @@ export function planJob(state: ProjectState, opts?: PlanPrintOptions): PrintJob 
  * on their own.
  */
 export function planPrint(drawers: NamedDrawer[], setup: PrintSetup, include: ProjectState['include'], opts: PlanPrintOptions = {}): PrintJob {
+  const coverage = opts.coverageDrawers ? printCoverage(planParts([...opts.coverageDrawers], setup, include, opts)) : undefined;
+  const planned = (skip?: Set<string>) => {
+    const job = planParts(drawers, setup, include, opts, skip);
+    return coverage ? { ...job, coverage } : job;
+  };
+  const full = planned();
+  if (opts.onlyParts !== undefined) {
+    const selectable = full.plates.flatMap((pl) => pl.placements.map((p) => p.key));
+    const wanted = new Set(opts.onlyParts);
+    const skip = new Set(selectable.filter((key) => !wanted.has(partId(full.parts[key]))));
+    const selected = planned(skip);
+    // Coverage is computed against the complete job: an identical unselected part keeps its own print.
+    const printed = opts.printed ? [...coveredParts(full, opts.printed)].filter((key) => !skip.has(key)) : [];
+    return { ...selected, selectable, picked: selectable.filter((key) => !skip.has(key)), printed };
+  }
   if (opts.onlyChanged && hasPrints(opts.printed)) {
     // Plan everything to see what the record covers, then again without it.
-    const leftOut = planPrint(drawers, setup, include, { ...opts, onlyChanged: false }).printed ?? [];
-    if (leftOut.length) return { ...planParts(drawers, setup, include, opts, new Set(leftOut)), printed: [], leftOut };
+    const leftOut = [...coveredParts(full, opts.printed!)];
+    if (leftOut.length) return { ...planned(new Set(leftOut)), printed: [], leftOut };
   }
-  const job = planParts(drawers, setup, include, opts);
-  return opts.printed ? withPrinted(job, opts.printed) : job;
+  return opts.printed ? withPrinted(full, opts.printed) : full;
 }
 
 /** The job with the parts the record covers (printed.ts). */
@@ -450,6 +477,8 @@ function planParts(drawers: NamedDrawer[], setup: PrintSetup, include: ProjectSt
     const label = multi ? `${d.name} · ` : '';
     const warn = (msg: string) => warnings.add(multi ? `${d.name}: ${msg}` : msg);
     const layout = computeLayout(d.drawer);
+    const fit = calibrationClearance(setup, baseAt);
+    if (fit) layout.binFitClearance = fit;
     // "Just bins": the grid is there already, so it's planned whole (on a bed nothing is too big for) to be drawn, and nothing of it prints.
     const have = !!d.drawer.haveBaseplate;
     const gridSetup = have ? { ...base, bedW: ANY_BED, bedD: ANY_BED, maxH: ANY_BED } : base;
@@ -598,7 +627,7 @@ function planParts(drawers: NamedDrawer[], setup: PrintSetup, include: ProjectSt
       ...(have ? { haveBaseplate: true as const } : {}),
     });
     // A Skådis board holds attachments (lib/wall), not bins: they print with the bins, on shared plates.
-    if (enc?.kind === 'skadis') {
+    if (enc?.kind === 'skadis' || enc?.kind === 'opengrid' || enc?.kind === 'multiboard') {
       if (enc.wall) {
         const scene = drawerJobs[drawerJobs.length - 1].enclosure!;
         const items = [...scene.items];
@@ -611,8 +640,6 @@ function planParts(drawers: NamedDrawer[], setup: PrintSetup, include: ProjectSt
       }
       continue;
     }
-    // An openGrid or Multiboard board (gridBoards.ts) has no bins.
-    if (enc?.kind === 'opengrid' || enc?.kind === 'multiboard') continue;
 
     // TPU pads (pads.ts) lift the whole plate a little.
     const lift = padStyle(bpo) ? PAD.proud : 0;
@@ -884,7 +911,7 @@ function sharePlates(
   const pinned = baseplatePicked(setup);
   const motions = printers.map((p) => findPrinter(p.printerId).motion ?? DEFAULT_MOTION);
   const beds = printers.map((p) => ({ ...plateBed(p), spacing: Math.max(setup.spacing, 2), nest: true }));
-  const time = (key: string, k: number) => seconds?.(parts[key], k) ?? roughSeconds(parts[key], motions[k]);
+  const time = (key: string, k: number) => seconds?.(parts[key], k) ?? roughSeconds(parts[key], motions[k], printers[k]);
   const items: ShareItem[] = plates.map((pl, i) => {
     const tall = Math.max(0, ...pl.placements.map((p) => parts[p.key].h));
     // Another printer takes the whole plate when it fits its bed, clear of that printer's exclusion areas.

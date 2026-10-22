@@ -306,7 +306,7 @@ describe('bed fit with two printers', () => {
       expect(s().bins[0].opts.unitsX).toBe(3); // the mini alone takes 3 cells
       addPrinter();
       setPrinterAt(1, { printerId: 'h2d' });
-      expect(s().setup.printers).toEqual([{ printerId: 'h2d', bedW: 350, bedD: 320, maxH: 325, plateMargin: 10 }]);
+      expect(s().setup.printers).toEqual([{ printerId: 'h2d', bedW: 350, bedD: 320, maxH: 325, plateMargin: 10, instanceId: expect.any(String) }]);
       s().updateBin(id, { opts: { unitsX: 7 } });
       expect(s().bins[0].opts.unitsX).toBe(7);
       s().updateBin(id, { opts: { unitsX: 8 } });
@@ -340,7 +340,7 @@ describe('bed fit with two printers', () => {
       const file = JSON.parse(JSON.stringify(projectFile(s())));
       s().resetAll();
       s().loadProject(file);
-      expect(s().setup.printers).toEqual([{ printerId: 'custom', bedW: 400, bedD: 180, maxH: 180, plateMargin: 5 }]);
+      expect(s().setup.printers).toEqual([{ printerId: 'custom', bedW: 400, bedD: 180, maxH: 180, plateMargin: 5, instanceId: file.setup.printers[0].instanceId }]);
       expect(s().setup.baseplatePrinter).toBe(0);
     });
   });
@@ -425,7 +425,7 @@ describe('an autosaved session', () => {
       vi.stubGlobal('window', { localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: () => {} } });
       vi.resetModules();
       const { useStore: fresh } = await import('../src/state/store');
-      expect(fresh.getState().setup.printers).toEqual(want);
+      expect(fresh.getState().setup.printers).toEqual(want?.map((p, i) => ({ ...p, instanceId: `legacy-${i + 1}` })));
     }
   });
 });

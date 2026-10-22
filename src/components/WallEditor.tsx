@@ -5,6 +5,7 @@ import { attachmentDef } from '../lib/wall';
 import { attachmentUi } from '../lib/wall/ui';
 import '../lib/wall/kinds/all';
 import { partBounds, siteAt } from '../lib/wall/mount';
+import { nativeOutline } from '../lib/wall/nativeMount';
 import { dragAnchor, nearestSlot, slotKeys, type WallBoard, type WallPlacement } from '../lib/wall/plan';
 import { type Box } from '../lib/wall/place';
 import { bounds, dragGuides, dragGroup, type Move } from '../lib/wall/arrange';
@@ -341,12 +342,13 @@ export function WallEditor({ board, placed, job }: { board: WallBoard; placed: W
 
   // Slots as one path (a board can have thousands).
   const slotPath = useMemo(() => {
+    if (board.ctx.native) return board.slots.map(([x, y]) => nativeOutline(board.ctx, x, y).map(([px, py], i) => `${i ? 'L' : 'M'}${px},${sy(py)}`).join('') + 'z').join('');
     const w = board.ctx.slotW;
     const l = board.ctx.slotL;
     const r = w / 2;
     return board.slots.map(([x, y]) => `M${x - r},${sy(y) - l / 2 + r}a${r},${r} 0 0 1 ${w},0v${l - w}a${r},${r} 0 0 1 ${-w},0z`).join('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [board.slots, board.ctx.slotW, board.ctx.slotL, H]);
+  }, [board.slots, board.ctx.slotW, board.ctx.slotL, board.ctx.native, H]);
 
   // What the box being dragged out touches.
   const mbox = marquee && {

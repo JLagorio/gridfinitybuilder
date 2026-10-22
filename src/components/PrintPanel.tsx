@@ -1,19 +1,20 @@
 import { Fragment, useMemo, useRef, useState } from 'react';
-import { allDrawers, history, printDrawers, projectFile, selectedIds, useStore, useUnits } from '../state/store';
+import { allDrawers, printDrawers, selectedIds, useStore, useUnits } from '../state/store';
 import { LengthInput, Section, Segmented, Toggle } from './fields';
 import { Combobox } from './combobox';
 import { bedExclusion, findPrinter, type BedRect } from '../lib/printers';
 import { bedText, usableBed } from '../lib/bedfit';
-import { assemblyMaps, jobForPrinter, plateContents, usesSecondFilament, type PrintJob } from '../lib/project';
+import { assemblyMaps, jobForPrinter, planPrint, plateContents, usesSecondFilament, type PrintJob } from '../lib/project';
 import { downloadBytes, geometry } from '../worker/client';
 import { LID_COLOR, pieceColor } from './colors';
 import { bambuSettings } from './bambuSettings';
 import { BomSection, TestFitSection, plateSummary, useJobEstimate } from './PrintExtras';
 import { CopyShareLink } from './CopyShareLink';
 import { ContentsSection } from './InventoryList';
-import { NozzleField, PrintChecksSection } from './PrintChecks';
+import { PrintChecksSection } from './PrintChecks';
+import { PrinterProfileFields } from './PrinterProfileFields';
 import { baseplatePrinter, jobPrinters, printerNames, printerSetup, shortName } from '../lib/layout/fleet';
-import { hasPrints, printedOn } from '../lib/printed';
+import { hasPrints, partId, printedOn } from '../lib/printed';
 import { formatDuration } from '../lib/estimate';
 import { MorePrinters, PRINTER_OPTIONS } from './PrinterFields';
 import { OnlyChangedField, PlatePrintedMark } from './PrintedMarks';
@@ -26,9 +27,8 @@ import { LazyPart, lazyNamed, once } from './lazy';
 import { colourChecks } from '../lib/colourChecks';
 import { HaveBaseplateNotes, NothingToPrint } from './PrintWhat';
 import { isOwned } from '../lib/external';
-import { adoptMeshes, projectWithMeshes } from '../lib/imported/meshStore';
-import { adoptPhotos, withWallPhoto } from '../lib/wallPlanner/photoStore';
-import { dropLostLinks } from '../lib/wall/follow';
+import { completeProjectFile, createLibraryProject, openLibraryFile } from '../state/projectLibrary';
+import { PrintPieces, type PieceFormat } from './PrintPieces';
 
 // The Colours section (palette, roles, strategies) loads with the print tab's first render, beside it.
 const loadColours = once(() => import('./ColourSection'));
@@ -74,10 +74,22 @@ export function PrintPanel({ job }: { job: PrintJob }) {
   const exportBambu = (k?: number) =>
     run('Building project', async (p) => {
       const pr = k === undefined ? printer : findPrinter(printers[k].printerId);
-      const settings = pr.bambu ? await bambuSettings(pr.id) : undefined;
-      const bytes = await geometry.exportBambu(k === undefined ? job : jobForPrinter(job, k), k === undefined ? setup : printerSetup(setup, k), settings, p);
+      const localSetup = k === undefined ? setup : printerSetup(setup, k);
+      const settings = pr.bambu ? await bambuSettings(pr.id, localSetup) : undefined;
+      const bytes = await geometry.exportBambu(k === undefined ? job : jobForPrinter(job, k), localSetup, settings, p);
       downloadBytes(bytes, `gridfinity-drawer-${stamp}${k === undefined ? '' : `-${slug(names[k])}`}.3mf`, 'model/3mf');
     });
+  const exportPiece = (key: string, format: PieceFormat) => run(`Building ${job.parts[key].name}`, async () => {
+    const part = job.parts[key];
+    const spec = job.meshes[part.meshKey];
+    if (format === 'step' && spec.kind === 'imported' && spec.open) throw new Error('This imported piece is not a closed solid. Download 3MF or STL instead.');
+    // A single-piece 3MF keeps its filament palette and vase settings, just like the plate export.
+    const isolated = format === '3mf' ? planPrint(printing, setup, include, { onlyParts: [partId(part)], drawers }) : undefined;
+    if (isolated && !isolated.plates.length) throw new Error('This piece no longer fits the selected printer. Check the print settings.');
+    const bytes = format === 'stl' ? await geometry.exportStlSingle(spec, part.name)
+      : format === 'step' ? await geometry.exportStepSingle(spec, part.name) : await geometry.exportPlate(isolated!, 0);
+    downloadBytes(bytes, `gridfinity-${slug(part.name)}.${format}`, format === '3mf' ? 'model/3mf' : `model/${format}`);
+  });
   const exportZip = () =>
     run('Building plates', async (p) => {
       const bytes = await geometry.exportZip(job, setup, p);
@@ -132,7 +144,7 @@ export function PrintPanel({ job }: { job: PrintJob }) {
   // a board's link to a bin that's gone isn't saved (lib/wall/follow.ts).
   const saveProject = () =>
     run('Saving the project', async () => {
-      const file = await withWallPhoto(await projectWithMeshes(dropLostLinks(projectFile(store))));
+      const file = await completeProjectFile();
       downloadBytes(new TextEncoder().encode(JSON.stringify(file, null, 2)), `gridfinity-drawer-${stamp}.gridfit.json`, 'application/json');
     });
   const [started, setStarted] = useState(false);
@@ -142,9 +154,7 @@ export function PrintPanel({ job }: { job: PrintJob }) {
     try {
       const data = JSON.parse(await file.text());
       // Imported bins' meshes first (version 3 files), and the wall's photo, then the project.
-      adoptMeshes(data?.meshes);
-      adoptPhotos(data?.photos);
-      store.loadProject(data);
+      if (!(await openLibraryFile(data, file.name))) setError('The project could not be opened. See Projects for the save or file error; your current work is still available.');
     } catch (e) {
       setError(`Couldn't open ${file.name}: ${(e as Error).message}`);
     }
@@ -265,7 +275,7 @@ export function PrintPanel({ job }: { job: PrintJob }) {
           <MorePrinters />
         </Find>
         <Find id="nozzle">
-          <NozzleField />
+          <PrinterProfileFields />
         </Find>
         <Find id="part-spacing" set={spacingSet}>
           <LengthInput
@@ -287,6 +297,8 @@ export function PrintPanel({ job }: { job: PrintJob }) {
       <Find id="checks">
         <PrintChecksSection job={job} extra={extraChecks} />
       </Find>
+
+      <PrintPieces job={job} busy={!!progress} download={exportPiece} />
 
       <Section title="Export" find="export">
         <Find id="export-what">
@@ -320,7 +332,9 @@ export function PrintPanel({ job }: { job: PrintJob }) {
             {w}
           </div>
         ))}
-        <NothingToPrint plates={job.plates.length} leftOut={job.leftOut?.length ?? 0} drawers={printing} include={include} selected={selected} />
+        {job.picked !== undefined && !job.picked.length
+          ? <p className="muted small" role="status">No pieces selected. Choose pieces above, or choose Print everything.</p>
+          : <NothingToPrint plates={job.plates.length} leftOut={job.leftOut?.length ?? 0} drawers={printing} include={include} selected={selected} />}
         <Find id="export-files">
           <button className="primary wide" disabled={!!progress || !platesFor(0)} onClick={() => exportBambu(job.printers ? 0 : undefined)}>
             {printer.bambu ? 'Bambu Studio project' : 'Slicer project'}{job.printers ? ` · ${shortName(names[0])}` : ''} (.3mf)
@@ -333,9 +347,9 @@ export function PrintPanel({ job }: { job: PrintJob }) {
           ))}
           <div className="field-hint">
             {job.printers
-              ? 'One file per printer, with its own plates, set up for it (Bambu printers: 0.20 mm Standard, PLA Basic). Open each one and press Slice all.'
+              ? 'One file per printer, with its own plates, nozzle, material and process. Open each one and slice its plates.'
               : printer.bambu
-              ? `All ${job.plates.length} plates in one file, set up for the ${printer.name}: 0.20 mm Standard, PLA Basic. Open it and press Slice all.`
+              ? `All ${job.plates.length} plates in one file, set up for the ${printer.name} with your nozzle, material and process. Open it and slice the plates.`
               : 'All plates in one Bambu/Orca-style project. Other slicers: use the per-plate zip.'}
           </div>
           <div className="field">
@@ -357,9 +371,10 @@ export function PrintPanel({ job }: { job: PrintJob }) {
                 onClick={exportAssembled}
                 title="Baseplate, bins, lids and label plates put together, one solid per part, for CAD"
               >
-                {multi ? 'Drawers assembled (.step)' : 'Drawer assembled (.step)'}
+                {multi ? 'Full drawers assembled (.step)' : 'Full drawer assembled (.step)'}
               </button>
             </div>
+            {job.picked !== undefined && <div className="field-hint">The assembled STEP is the full layout for CAD. Plate exports and individual downloads contain your chosen pieces.</div>}
             {notInStep > 0 && (
               <div className="field-hint">
                 STEP files leave out {notInStep === 1 ? 'the imported bin that isn’t' : `the ${notInStep} imported bins that aren’t`} a closed solid; the 3MF,
@@ -488,7 +503,7 @@ export function PrintPanel({ job }: { job: PrintJob }) {
         <BomSection job={job} stamp={stamp} estimate={estimate} />
       </Find>
       <Find id="testfit">
-        <TestFitSection />
+        <div id="project-testfit"><TestFitSection /></div>
       </Find>
       <Find id="contents-list">
         <ContentsSection />
@@ -503,9 +518,8 @@ export function PrintPanel({ job }: { job: PrintJob }) {
           <button onClick={saveProject}>Save project</button>
           <button onClick={() => fileInput.current?.click()}>Open project…</button>
           <button
-            onClick={() => {
-              store.newProject();
-              setStarted(true);
+            onClick={async () => {
+              setStarted(await createLibraryProject());
             }}
           >
             New project
@@ -525,16 +539,7 @@ export function PrintPanel({ job }: { job: PrintJob }) {
         </div>
         {started && (
           <p className="muted small" role="status">
-            Started a new project. Printers, templates, the tool library and My bins are kept.{' '}
-            <button
-              className="link"
-              onClick={() => {
-                history.undo();
-                setStarted(false);
-              }}
-            >
-              Undo
-            </button>
+            Started a new project. Your previous project is saved in Projects. Printers, templates, the tool library and My bins are kept.
           </p>
         )}
       </Section>

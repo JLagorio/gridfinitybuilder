@@ -1,4 +1,4 @@
-import { useStore } from '../state/store';
+import { openLibraryFile } from '../state/projectLibrary';
 import { openQuestion, projectFromHash } from '../lib/share';
 
 /**
@@ -33,7 +33,7 @@ export async function openShareLink(): Promise<void> {
   }
   if (!question || !confirm(question)) return;
   try {
-    useStore.getState().loadProject(data);
+    await openLibraryFile(data, 'Shared project');
   } catch (e) {
     alert(`Couldn't open the shared project: ${(e as Error).message}`);
   }

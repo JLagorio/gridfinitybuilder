@@ -76,7 +76,6 @@ import { DEFAULT_BASEPLATE, type BaseplateOptions } from './geometry/baseplate';
 import { RIB_THICKNESS, SLOT_CLEARANCE, T as DIVIDER_T, setWallProps } from './dividers';
 import { computeLayout, spacerMargins, type DrawerInput, type GridLayout } from './layout/drawer';
 import { DEFAULT_NOZZLE, type PrintSetup } from './layout/plan';
-import { findPrinter } from './printers';
 import { binSpec, printsBaseplate, type NamedDrawer, type PlacedBin, type ProjectState } from './project';
 import { meshSize, printsMesh } from './external';
 
@@ -1022,7 +1021,7 @@ export function drawerChecks(drawer: DrawerInput, bp: BaseplateOptions, o?: Chec
 // The printer, and everything being printed
 // ---------------------------------------------------------------------------
 
-/** Checks about the printer itself: what a big nozzle does to every bin, a Bambu project set up for another nozzle. */
+/** Checks about the printer itself: what a big nozzle does to every bin. */
 export function setupChecks(setup: PrintSetup, what: { bins: boolean }, o?: CheckOptions): PrintCheck[] {
   const x = context({ ...o, nozzle: o?.nozzle ?? nozzleOf(setup) });
   const out: PrintCheck[] = [];
@@ -1032,14 +1031,6 @@ export function setupChecks(setup: PrintSetup, what: { bins: boolean }, o?: Chec
       severity: 'info',
       part: 'Bins',
       message: `Gridfinity bin walls are ${x.fmt(WALL)}, so a ${x.nz} prints them as one line: they come out weaker.`,
-    });
-  }
-  if (findPrinter(setup.printerId).bambu && x.nozzle !== DEFAULT_NOZZLE) {
-    out.push({
-      rule: 'bambu-nozzle',
-      severity: 'info',
-      part: 'Bambu project',
-      message: `The Bambu Studio project is set up for the ${DEFAULT_NOZZLE} mm nozzle: pick your ${x.nz} there before slicing.`,
     });
   }
   return out;

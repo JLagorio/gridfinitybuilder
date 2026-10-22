@@ -10,7 +10,8 @@ import type { MeshSpec, PrintJob } from '../lib/project';
 import { downloadBytes, geometry } from '../worker/client';
 import { bambuSettings } from './bambuSettings';
 import { NumberInput, Section, TextInput } from './fields';
-import { jobPrinters, printerNames } from '../lib/layout/fleet';
+import { baseplatePrinter, jobPrinters, printerNames, printerSetup } from '../lib/layout/fleet';
+import { FitCalibrationFields } from './PrinterProfileFields';
 import { setPrinterAt } from '../state/printers';
 import { paletteOf } from '../lib/colours';
 
@@ -161,6 +162,7 @@ export function plateSummary(p: PlateBom | undefined, symbol: string): string {
 
 /** Hardware, parts, filament, time and cost for the job, with CSV/text download. */
 export function BomSection({ job, stamp, estimate }: { job: PrintJob; stamp: string; estimate: JobEstimate }) {
+  const setup = useStore((s) => s.setup);
   const { bom, busy, plates } = estimate;
   const symbol = bom.estimate?.currency ?? '$';
   const download = (kind: 'csv' | 'txt') =>
@@ -260,7 +262,7 @@ export function BomSection({ job, stamp, estimate }: { job: PrintJob; stamp: str
       )}
       <div className="field-hint">
         {busy ? `${busy.label}… ${busy.done}/${busy.total}. ` : ''}
-        Filament for {filamentNote()}.
+        Filament for {filamentNote(setup)}.
       </div>
       <div className="field-hint">
         {estimateNote(bom.estimate?.printer ?? 'printer')}.
@@ -378,7 +380,7 @@ export function TestFitSection() {
     [baseplate, newBin, setup, pitchX, pitchY, halfGrid, haveBaseplate],
   );
   const bom = useMemo(() => billOfMaterials(kit), [kit]);
-  const printer = findPrinter(setup.printerId);
+  const printer = findPrinter(printerSetup(setup, baseplatePrinter(setup)).printerId);
   const magnets = bom.hardware.filter((h) => h.item.startsWith('Magnets')).reduce((t, h) => t + h.count, 0);
   const bin = halfGrid ? binLabel(sanitizeBin({ ...newBin, unitsX: 2, unitsY: 2 }), { half: true }) : binLabel(sanitizeBin({ ...newBin, unitsX: 1, unitsY: 1 }));
 
@@ -400,12 +402,14 @@ export function TestFitSection() {
     });
   const exportBambu = () =>
     run('bambu', async () => {
-      const bytes = await geometry.exportBambu(kit, setup, await bambuSettings(printer.id));
+      const testSetup = printerSetup(setup, baseplatePrinter(setup));
+      const bytes = await geometry.exportBambu(kit, testSetup, await bambuSettings(testSetup.printerId, testSetup));
       downloadBytes(bytes, 'gridfinity-test-fit-bambu.3mf', 'model/3mf');
     });
 
   return (
     <Section title="Test-fit kit">
+      <FitCalibrationFields />
       {haveBaseplate ? (
         <p className="muted small">
           Print this first to check the fit in the baseplate you have: one {bin} bin with the new-bin settings{magnets ? `. Needs ${magnets} magnets` : ''}.

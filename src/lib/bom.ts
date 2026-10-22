@@ -6,7 +6,8 @@ import { BP_PROFILE_DEPTH, GRID, PIN, SCREW_JOIN } from './geometry/spec';
 import { baseSpec, type MeshSpec, type PrintJob } from './project';
 import type { PrintSetup } from './layout/plan';
 import { STANDARD_PROCESS, currencySymbol, formatDuration, formatMoney, plateCost, slotGrams, type CostBreakdown, type PlateEstimate } from './estimate';
-import { coloursOn, slotLabel, slotPrice } from './colours';
+import { coloursOn, slotLabel, slotPrice, slotDensity } from './colours';
+import { processParameters, type ProfileSetup } from './printProfiles';
 import { enclosurePartHardware, type EnclosurePartKind } from './enclosures';
 import { attachmentDef } from './wall';
 import { extrasHardware } from './wall/plan';
@@ -127,7 +128,7 @@ export interface BomEstimate {
   plates: (PlateEstimate | null)[];
   /** Volume of a mesh's filament-2 bodies (inlaid text), mm³, when known. */
   overlayVolume?: (meshKey: string) => number | undefined;
-  setup: Pick<PrintSetup, 'printerId' | 'filamentPrice' | 'filamentPrice2' | 'kwhPrice' | 'printerWatts' | 'currency' | 'printers' | 'filaments' | 'colours'>;
+  setup: Pick<PrintSetup, 'printerId' | 'filamentPrice' | 'filamentPrice2' | 'kwhPrice' | 'printerWatts' | 'currency' | 'printers' | 'filaments' | 'colours' | 'profile' | 'nozzle'>;
   /** Printer name, for the notes. */
   printer: string;
   /** Every printer's name when the job is for several (PrintJob.printers): the BOM then has each one's share. */
@@ -264,18 +265,19 @@ export function billOfMaterials(
       // Inlaid text prints solid, so its grams are its volume's.
       const g2 = Math.min(out.grams ?? 0, filamentFor(second).grams);
       const at = printerSetup(estimate.setup, pl.printer ?? 0);
+      if (out.grams !== null && volume !== null && !coloursOn(estimate.setup)) out.grams = (Math.max(0, volume - second) * slotDensity(at, 1) + second * slotDensity(at, 2)) / 1000;
       out.cost =
         est && out.grams !== null
           ? plateCost({ main: out.grams - g2, second: g2, waste: est.wasteGrams }, est.seconds, at)
           : null;
       // Multi-colour: each slot's grams in its material, at its price (colours.ts).
-      if (est?.slotVolume && coloursOn(estimate.setup)) {
-        const grams = slotGrams(estimate.setup, est.slotVolume);
+      if (est?.slotVolume && (coloursOn(estimate.setup) || at.profile || at.filaments?.some((f) => f.material))) {
+        const grams = slotGrams(at, est.slotVolume);
         const waste = est.slotWaste ?? [];
         out.slots = grams
           .map((g, slot) => ({ slot, g, w: waste[slot] ?? 0 }))
           .filter((x) => x.slot > 0 && (x.g > 0 || x.w > 0))
-          .map(({ slot, g, w }) => ({ slot, name: slotLabel(estimate.setup, slot), grams: g, waste: w, cost: ((g + w) * slotPrice(estimate.setup, slot)) / 1000 }));
+          .map(({ slot, g, w }) => ({ slot, name: slotLabel(at, slot), grams: g, waste: w, cost: ((g + w) * slotPrice(at, slot)) / 1000 }));
         out.grams = grams.reduce((t, g) => t + g, 0);
         out.cost = plateCost({ main: 0, second: 0, waste: 0, slots: grams, slotWaste: waste }, est.seconds, at);
         if (est.manual) out.manual = true;
@@ -292,6 +294,7 @@ export function billOfMaterials(
   };
   const bom: Bom = { hardware: [...hardware.values()], parts, plates, total };
   if (estimate) {
+    if (plates.every((p) => p.grams !== null)) total.grams = plates.reduce((sum, p) => sum + p.grams!, 0);
     const sum = (f: (p: PlateBom) => number | null | undefined) =>
       plates.every((p) => f(p) !== null && f(p) !== undefined) ? plates.reduce((t, p) => t + f(p)!, 0) : null;
     total.seconds = sum((p) => p.seconds);
@@ -514,7 +517,11 @@ export function enclosureCounts(b: Bom): [EnclosurePartKind, number][] {
   return (Object.keys(ENCLOSURE_PARTS) as EnclosurePartKind[]).filter((k) => e[k]).map((k) => [k, e[k]!]);
 }
 
-export function filamentNote() {
+export function filamentNote(setup?: ProfileSetup) {
+  if (setup && (setup.profile || setup.nozzle && setup.nozzle !== 0.4 || setup.filaments?.some((f) => f.material))) {
+    const P = processParameters(setup, STANDARD_PROCESS);
+    return `${FILAMENT_DIAMETER} mm filament, using each printer's selected process and each slot's material density (${P.layerHeight} mm layers on the first printer). Geometry sampled at 0.20 mm is resampled for these estimates; expect ±15 % filament and ±30 % time. The slicer gives the final values`;
+  }
   const P = STANDARD_PROCESS;
   return (
     `${FILAMENT_DIAMETER} mm PLA at ${PLA_DENSITY} g/cm³, from each plate's sliced layers like the print time ` +

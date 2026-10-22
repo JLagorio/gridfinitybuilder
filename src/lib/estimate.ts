@@ -17,6 +17,7 @@ import {
   type ColourRole,
 } from './colours';
 import { bodySlots, partProfile } from './colourPlan';
+import { processParameters, profileFlow, profileOf, type ProcessParameters, type ProfileSetup } from './printProfiles';
 
 /**
  * Print-time and cost estimates.
@@ -188,6 +189,28 @@ export function withBodyShares(whole: MeshPrintStats, split: MeshPrintStats): Me
   return { ...whole, bodyArea: split.bodyArea, bodyVolume: split.bodyVolume, bodyRole: split.bodyRole };
 }
 
+const resampled = new WeakMap<MeshPrintStats, Map<number, MeshPrintStats>>();
+/** Reuse geometric samples at a different print layer height. Surface events conserve area. */
+export function resampleStats(s: MeshPrintStats, layerHeight: number): MeshPrintStats {
+  if (Math.abs(layerHeight - s.layerHeight) < 1e-8) return s;
+  let cache = resampled.get(s);
+  if (!cache) { cache = new Map(); resampled.set(s, cache); }
+  const hit = cache.get(layerHeight);
+  if (hit) return hit;
+  const n = Math.max(1, Math.ceil(s.area.length * s.layerHeight / layerHeight - 1e-8));
+  const sample = (a: Float32Array) => Float32Array.from({ length: n }, (_, k) => a[Math.min(a.length - 1, Math.floor((k + 0.5) * layerHeight / s.layerHeight))] ?? 0);
+  const count = (a: Uint16Array) => Uint16Array.from({ length: n }, (_, k) => a[Math.min(a.length - 1, Math.floor((k + 0.5) * layerHeight / s.layerHeight))] ?? 0);
+  const surface = (a: Float32Array) => {
+    const out = new Float32Array(n);
+    a.forEach((v, k) => { if (v) out[Math.min(n - 1, Math.floor((k + 0.5) * s.layerHeight / layerHeight))] += v; });
+    return out;
+  };
+  const out = { ...s, layerHeight, area: sample(s.area), perimeter: sample(s.perimeter), contours: count(s.contours), islands: count(s.islands),
+    up: surface(s.up), down: surface(s.down), overlay: sample(s.overlay), ...(s.bodyArea ? { bodyArea: s.bodyArea.map(sample) } : {}) };
+  cache.set(layerHeight, out);
+  return out;
+}
+
 function sliceBody(pos: ArrayLike<number>, idx: ArrayLike<number>, lh: number, n: number, out: MeshPrintStats, overlay: boolean): Float32Array {
   const nv = pos.length / 3;
   // Segments, kept for counting contours: layer, the two mesh edges they end on, and their share of the area.
@@ -349,8 +372,7 @@ export function moveTime(length: number, segment: number, speed: number, accel: 
 }
 
 /** The process's feature speeds and accelerations, limited by the printer. */
-export function featureMotion(m: PrinterMotion) {
-  const P = STANDARD_PROCESS;
+export function featureMotion(m: PrinterMotion, P: ProcessParameters = STANDARD_PROCESS) {
   const h = P.layerHeight;
   const cap = (v: number, w: number) => Math.min(v, m.speed, m.flow / (w * h));
   const acc = (a: number) => Math.min(a, m.accel);
@@ -387,8 +409,7 @@ export interface TimeBreakdown {
 const emptyBreakdown = (): TimeBreakdown => ({ walls: 0, skin: 0, infill: 0, travel: 0, cooling: 0, swaps: 0 });
 
 /** One part's share of a layer: seconds (added to `into`) and extruded mm³. */
-function partLayer(s: MeshPrintStats, k: number, mo: Motion, footprint: number, into: TimeBreakdown) {
-  const P = STANDARD_PROCESS;
+function partLayer(s: MeshPrintStats, k: number, mo: Motion, footprint: number, into: TimeBreakdown, P: ProcessParameters = STANDARD_PROCESS) {
   const M = ESTIMATE_MODEL;
   const h = P.layerHeight;
   const A = s.area[k];
@@ -504,6 +525,8 @@ export interface EstimatePart {
 
 /** How a plate's colours change. */
 export interface PlateColourOptions {
+  /** Export's nozzle/process/material settings; omitted preserves the original standard estimate. */
+  profile?: ProfileSetup;
   /** Colours by slot, for the purge per swap (the default: ESTIMATE_MODEL.flushGrams each). */
   colourOf?: (slot: number) => string;
   /** Swaps are done by hand (pauses): slower, and no prime tower. */
@@ -551,8 +574,7 @@ function layerSlots(p: EstimatePart, k: number, z: number, into: Map<number, num
  * wall per edge, above it one turn of the spiral (`sp.path`: the outline and
  * both sides of every slit).
  */
-function spiralLayer(s: MeshPrintStats, k: number, sp: SpiralPrint, mo: Motion, wall: { v: number; a: number }, footprint: number, into: TimeBreakdown) {
-  const P = STANDARD_PROCESS;
+function spiralLayer(s: MeshPrintStats, k: number, sp: SpiralPrint, mo: Motion, wall: { v: number; a: number }, footprint: number, into: TimeBreakdown, P: ProcessParameters = STANDARD_PROCESS) {
   const M = ESTIMATE_MODEL;
   const h = P.layerHeight;
   const A = s.area[k];
@@ -627,9 +649,9 @@ function addAt(arr: number[], i: number, v: number) {
  * colour; spiral vase has no prime tower, so a swap only purges.
  */
 function estimateSpiralPlate(parts: EstimatePart[], motion: PrinterMotion, opts: PlateColourOptions = {}): PlateEstimate {
-  const P = STANDARD_PROCESS;
+  const P = plateProcess(parts, opts.profile).process;
   const M = ESTIMATE_MODEL;
-  const mo = featureMotion(motion);
+  const mo = featureMotion(motion, P);
   const breakdown = emptyBreakdown();
   let print = 0;
   let extruded = 0;
@@ -640,7 +662,7 @@ function estimateSpiralPlate(parts: EstimatePart[], motion: PrinterMotion, opts:
     const sp = p.spiral!;
     const wall = { v: Math.min(P.speed.outer, motion.speed, motion.flow / (sp.line * P.layerHeight)), a: Math.min(P.accel.outer, motion.accel) };
     for (let k = 0; k < p.stats.area.length; k++) {
-      const r = spiralLayer(p.stats, k, sp, mo, wall, p.w * p.d, breakdown);
+      const r = spiralLayer(p.stats, k, sp, mo, wall, p.w * p.d, breakdown, P);
       extruded += r.volume;
       breakdown.cooling += Math.max(0, P.minLayerTime - r.seconds);
       print += Math.max(r.seconds, P.minLayerTime);
@@ -674,12 +696,35 @@ function estimateSpiralPlate(parts: EstimatePart[], motion: PrinterMotion, opts:
   };
 }
 
+/** A mixed-material plate uses the slowest flow and longest cooling time of the slots it prints. */
+function plateProcess(parts: EstimatePart[], setup: ProfileSetup = {}): { process: ProcessParameters; flow?: number } {
+  const process = processParameters(setup, STANDARD_PROCESS);
+  const slots = new Set<number>();
+  for (const part of parts) {
+    if (part.colour?.bands) {
+      for (const band of part.colour.bands) slots.add(band.slot);
+      for (const slot of part.colour.inlays ?? []) if (slot) slots.add(slot);
+    } else if (part.colour) for (const slot of part.colour.bodies) slots.add(slot);
+    else { slots.add(1); if (part.stats.overlayVolume > 0) slots.add(2); }
+  }
+  if (!slots.size) slots.add(1);
+  const profiles = [...slots].map((slot): ProfileSetup => {
+    const explicit = setup.filaments?.[slot - 1]?.material;
+    return explicit ? { ...setup, profile: { ...profileOf(setup), material: explicit } } : setup;
+  });
+  const flows = profiles.map(profileFlow).filter((v): v is number => v !== undefined);
+  const cooling = Math.max(...profiles.map((p) => processParameters(p, STANDARD_PROCESS).minLayerTime));
+  return { process: { ...process, minLayerTime: cooling }, ...(flows.length ? { flow: Math.min(...flows) } : {}) };
+}
+
 /** Print time of one plate on a printer. */
 export function estimatePlate(parts: EstimatePart[], motion: PrinterMotion = DEFAULT_MOTION, opts: PlateColourOptions = {}): PlateEstimate {
+  const { process: P, flow } = plateProcess(parts, opts.profile);
+  if (flow !== undefined) motion = { ...motion, flow: Math.min(motion.flow, flow) };
+  parts = parts.map((p) => ({ ...p, stats: resampleStats(p.stats, P.layerHeight) }));
   if (parts.length && parts.every((p) => p.spiral)) return estimateSpiralPlate(parts, motion, opts);
-  const P = STANDARD_PROCESS;
   const M = ESTIMATE_MODEL;
-  const mo = featureMotion(motion);
+  const mo = featureMotion(motion, P);
   const layers = parts.reduce((t, p) => Math.max(t, p.stats.area.length), 0);
   const breakdown = emptyBreakdown();
   let print = 0;
@@ -694,7 +739,7 @@ export function estimatePlate(parts: EstimatePart[], motion: PrinterMotion = DEF
     const slots = new Set<number>();
     for (const p of parts) {
       if (k >= p.stats.area.length) continue;
-      const r = partLayer(p.stats, k, mo, p.w * p.d, breakdown);
+      const r = partLayer(p.stats, k, mo, p.w * p.d, breakdown, P);
       t += r.seconds;
       extruded += r.volume;
       const share = new Map<number, number>();
@@ -769,6 +814,7 @@ export function estimateJob(
   const colourOf = (slot: number) => palette?.[slot - 1]?.colour ?? '#808080';
   return job.plates.map((pl) => {
     const motion = motions[pl.printer ?? 0] ?? motions[0];
+    const profile = pl.printer && setup?.printers?.[pl.printer - 1] ? { ...setup.printers[pl.printer - 1], filaments: setup.filaments } : setup;
     const parts: EstimatePart[] = [];
     for (const p of pl.placements) {
       const part = job.parts[p.key];
@@ -777,11 +823,11 @@ export function estimateJob(
       const colour = colours ? partColours(colours, part, job.meshes[part.meshKey], s) : null;
       parts.push({ stats: s, w: part.w, d: part.d, ...(colour ? { colour } : {}), ...(part.spiral ? { spiral: part.spiral } : {}) });
     }
-    if (!colours) return estimatePlate(parts, motion);
-    const est = estimatePlate(parts, motion, { colourOf });
+    if (!colours) return estimatePlate(parts, motion, { profile });
+    const est = estimatePlate(parts, motion, { colourOf, profile });
     const usedSlots = (est.slotVolume ?? []).filter((v) => v > 0).length;
     // Too few slots on the printer: the changes are pauses for a swap by hand.
-    return est.swaps && manualSwaps(colours, ids[pl.printer ?? 0] ?? ids[0], usedSlots) ? estimatePlate(parts, motion, { colourOf, manual: true }) : est;
+    return est.swaps && manualSwaps(colours, ids[pl.printer ?? 0] ?? ids[0], usedSlots) ? estimatePlate(parts, motion, { colourOf, manual: true, profile }) : est;
   });
 }
 
@@ -822,7 +868,7 @@ export function plateCost(
 }
 
 /** Grams of extruded volume (mm³) in each slot's material (colours.ts slotDensity), by slot. */
-export function slotGrams(setup: Pick<PrintSetup, 'filaments'>, slotVolume: number[]): number[] {
+export function slotGrams(setup: Pick<PrintSetup, 'filaments' | 'profile'>, slotVolume: number[]): number[] {
   return slotVolume.map((v, slot) => (slot && v > 0 ? (v / 1000) * slotDensity(setup, slot) : 0));
 }
 

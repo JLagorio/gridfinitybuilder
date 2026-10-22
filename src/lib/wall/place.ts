@@ -9,6 +9,7 @@ import { lockKey, mountBox, partBounds, printedSize, siteAt, viewTurn } from './
 import { attachmentDef, type AttachmentDef, type MountCtx, type PlacedAttachment } from './index';
 import { attachmentLayout, fitsAt, keyOf, labelRelief, nearestSlot, planExtras, slotKeys, snapAnchor, type WallBoard, type WallPlacement } from './plan';
 import { holding } from './follow';
+import { nativeSnap } from './nativeMount';
 import type { NamedDrawer } from '../project';
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -79,6 +80,12 @@ export function placeAttachments(
   const keys = slotKeys(board.slots);
   const warnings: string[] = [];
   const placed: WallPlacement[] = [];
+  if (list.length && board.ctx.native) {
+    const system = board.ctx.native.kind === 'opengrid' ? 'openGrid' : 'Multiboard';
+    warnings.push(`${system} native snaps: print the three fit-test tabs first, then choose the fit that clicks in and holds. These integrated snaps have no tested load rating; verify retention with the intended load before use.`);
+    if (board.ctx.native.kind === 'multiboard' && nativeSnap(board.ctx).proud === 0)
+      warnings.push('The large holes have no retaining recess at these dimensions: native snaps have friction retention only. Increase the face opening to give the snaps a shoulder.');
+  }
   // How high each takes the board (its lock keys stand above it), wall y.
   const tops: number[] = [];
   for (const own of list) {

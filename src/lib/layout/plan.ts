@@ -2,6 +2,7 @@ import type { GridLayout } from './drawer';
 import { clearAreas, packPlates, plateBed, type PackItem, type PlateLayout } from './pack';
 import { cleanPrinters, type PrinterSetup } from './fleet';
 import { cleanColourFields, type ColourSetup, type FilamentSlot } from '../colours';
+import { cleanCalibrations, cleanPrintProfile, migrateCalibrations, type FitCalibrations, type PrintProfileChoice } from '../printProfiles';
 
 export type { PlateLayout };
 import {
@@ -17,6 +18,8 @@ import {
 export type SplitStyle = 'auto' | 'balanced' | 'largest';
 
 export interface PrintSetup {
+  /** Stable identity of the primary physical printer; absent means "primary". */
+  instanceId?: string;
   printerId: string;
   bedW: number;
   bedD: number;
@@ -53,6 +56,10 @@ export interface PrintSetup {
   printerWatts?: number;
   /** Nozzle diameter, mm (one of NOZZLES); unset: DEFAULT_NOZZLE. The print checks size lines and fits by it. */
   nozzle?: number;
+  /** Material and process used by this printer's export and estimates. */
+  profile?: PrintProfileChoice;
+  /** Measured bin-base fit, remembered per physical printer/model/nozzle/material. */
+  calibrations?: FitCalibrations;
   /**
    * More printers that share the job (fleet.ts); the fields above are the
    * first one's. Unset: just the one printer.
@@ -99,10 +106,16 @@ export function cleanSetup(saved: Partial<PrintSetup> | null | undefined, base: 
   else s.printerWatts = watts;
   // Only a size the field offers is kept; the default stays unset, like projects saved before it existed.
   if (!NOZZLES.some((n) => n === s.nozzle) || s.nozzle === DEFAULT_NOZZLE) delete s.nozzle;
+  s.profile = cleanPrintProfile(s.profile);
+  s.calibrations = cleanCalibrations(s.calibrations);
+  if (!s.profile) delete s.profile;
+  if (!s.calibrations) delete s.calibrations;
+  if (typeof s.instanceId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(s.instanceId)) delete s.instanceId;
   // More printers (fleet.ts): only kept when there are some, so older setups stay as they were.
-  const printers = cleanPrinters(s.printers);
+  const printers = cleanPrinters(s.printers, s.instanceId);
   if (printers) s.printers = printers;
   else delete s.printers;
+  if (s.calibrations) s.calibrations = migrateCalibrations(s);
   const bp = s.baseplatePrinter;
   if (!printers || !(typeof bp === 'number' && Number.isInteger(bp) && bp >= 0 && bp <= printers.length)) delete s.baseplatePrinter;
   return s;

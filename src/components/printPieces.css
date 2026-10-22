@@ -1,0 +1,15 @@
+.piece-picker { margin-top: 10px; }
+.piece-picker > summary, .print-history > summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
+.piece-list { display: grid; gap: 8px; max-height: 520px; overflow: auto; margin: 8px 0; }
+.piece-row { padding: 10px; border: 1px solid var(--border, #39424a); border-radius: 8px; }
+.piece-row.failed { border-color: #c89145; }
+.piece-choice { display: flex; gap: 9px; align-items: flex-start; cursor: pointer; margin-bottom: 8px; }
+.piece-choice input { margin-top: 4px; flex: 0 0 auto; }
+.piece-choice span { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.piece-choice small, .print-history small { opacity: .7; }
+.piece-outcomes { margin-top: 8px; }
+.piece-row .button-row { flex-wrap: wrap; }
+.print-history { margin-top: 12px; }
+.print-history ol { padding-left: 20px; max-height: 320px; overflow: auto; }
+.print-history li { margin-bottom: 12px; }
+.print-history li > * { display: block; margin-bottom: 3px; }

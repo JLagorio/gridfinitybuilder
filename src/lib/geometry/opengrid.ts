@@ -49,6 +49,8 @@ export interface OpenGridOptions {
   chamfer: boolean;
   /** How the connectors fit their holes. */
   fit: GridFit;
+  /** Native attachment snaps; separate from the tile connectors' fit. */
+  attachmentFit: GridFit;
   /** Most squares a tile has each way (0: as many as the bed takes). */
   maxTile: number;
   /** Print one 2 × 2 tile, its holes and a connector, to check the fit first. */
@@ -64,6 +66,7 @@ export const DEFAULT_OPENGRID: OpenGridOptions = {
   screwEvery: 3,
   chamfer: true,
   fit: 'normal',
+  attachmentFit: 'normal',
   maxTile: 0,
   test: false,
 };
@@ -104,6 +107,7 @@ export function sanitizeOpenGrid(raw: unknown): OpenGridOptions {
     screwEvery: int(r.screwEvery, 1, 20, d.screwEvery),
     chamfer: bool(r.chamfer, d.chamfer),
     fit: pick(r.fit, ['snug', 'normal', 'loose'] as const, d.fit),
+    attachmentFit: pick(r.attachmentFit, ['snug', 'normal', 'loose'] as const, d.attachmentFit),
     maxTile: int(r.maxTile, 0, 40, d.maxTile),
     test: bool(r.test, d.test),
   };

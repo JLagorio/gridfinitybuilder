@@ -16,6 +16,7 @@ import { LazyPart, lazyNamed, once, prefetch } from './components/lazy';
 import { DrawerSwitcher } from './components/DrawerSwitcher';
 import { HistoryButtons } from './components/HistoryButtons';
 import { ShortcutsHelp } from './components/ShortcutsHelp';
+import { ProjectsMenu } from './components/ProjectsMenu';
 import { FindBox } from './components/FindBox';
 import { useOpenSharedProject } from './components/ShareLink';
 import { Segmented } from './components/fields';
@@ -68,7 +69,6 @@ const loadWallEdits = once(() => import('./state/wall'));
 // openGrid and Multiboard boards (lib/gridBoards.ts): their tab's panel and the Attachments tab's note.
 const loadGridPanel = once(() => import('./components/GridBoardPanel'));
 const GridBoardPanel = lazyNamed(loadGridPanel, 'GridBoardPanel');
-const GridBoardAttachments = lazyNamed(loadGridPanel, 'GridBoardAttachments');
 // The wall planner: the project's boards and wall grids on one measured wall (drawer menu → Wall planner).
 const loadWallPlanner = once(() => import('./components/WallPlanner'));
 const WallPlanner = lazyNamed(loadWallPlanner, 'WallPlanner');
@@ -355,7 +355,7 @@ export default function App() {
   const grids = useSyncExternalStore(subscribeGridBoards, gridBoardsVersion);
   // A Skådis board plans once its planning has loaded (lib/skadisBoards.ts): it loads with the first board too.
   const boards = useSyncExternalStore(subscribeSkadisBoards, skadisBoardsVersion);
-  const hasBoard = state.drawer.enclosure === 'skadis' || state.drawers.some((d) => d.drawer.enclosure === 'skadis');
+  const hasBoard = state.drawer.enclosure === 'skadis' || isGridBoard(state.drawer.enclosure) || state.drawers.some((d) => d.drawer.enclosure === 'skadis' || isGridBoard(d.drawer.enclosure));
   useEffect(() => {
     if (hasBoard) void Promise.all([loadSkadisBoards(), loadKinds(), loadArrange().then((m) => (arrange = m))]);
   }, [hasBoard]);
@@ -465,7 +465,7 @@ export default function App() {
   const coarse = useCoarsePointer();
   // A board's attachments drag in the 3D view too, over the board's front (components/wallDrag.ts): on its
   // Attachments tab, and on its board tab unless the tiles are spread apart.
-  const wall = board ? viewJob.drawers[0]?.enclosure?.wall : undefined;
+  const wall = board || gridBoard ? viewJob.drawers[0]?.enclosure?.wall : undefined;
   // A board built from tiles: where they are (geometry/skadis.ts SkadisPlan.grid).
   const tileGrid = board ? viewJob.drawers[0]?.enclosure?.info.skadis?.grid : undefined;
   const wallKeys = useMemo(() => (wall ? slotKeys(wall.board.slots) : null), [wall?.board.slots]);
@@ -587,6 +587,7 @@ export default function App() {
           </svg>
           <span>Gridfit</span>
         </div>
+        <ProjectsMenu />
         <DrawerSwitcher />
         <nav className="tabs" role="tablist">
           {TABS.map((t, i) => (
@@ -667,13 +668,9 @@ export default function App() {
               <DrawerPanel job={job} />
             ))}
           {ui.tab === 'bins' &&
-            (board ? (
+            (board || gridBoard ? (
               <LazyPart scope="The Attachments panel">
                 <WallPanel job={viewJob} />
-              </LazyPart>
-            ) : gridBoard ? (
-              <LazyPart scope="The Attachments panel">
-                <GridBoardAttachments />
               </LazyPart>
             ) : (
               <LazyPart scope="The Bins panel">
@@ -687,7 +684,7 @@ export default function App() {
           )}
         </aside>
         <main className={`main main-${ui.tab}`}>
-          {ui.tab === 'bins' && board ? (
+          {ui.tab === 'bins' && (board || gridBoard) ? (
             <div className="split">
               <div className="pane pane-2d">
                 <div className="pane-head">

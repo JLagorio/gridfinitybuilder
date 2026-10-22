@@ -1,6 +1,6 @@
 import { useStore } from './store';
 import { findPrinter } from '../lib/printers';
-import { MAX_PRINTERS, jobPrinters, type PrinterSetup } from '../lib/layout/fleet';
+import { MAX_PRINTERS, cleanPrinters, jobPrinters, type PrinterSetup } from '../lib/layout/fleet';
 import type { PrintSetup } from '../lib/layout/plan';
 
 /**
@@ -20,17 +20,17 @@ function withPrinters(s: PrintSetup, printers: PrinterSetup[], base = s.baseplat
 /** Add a printer, the same model as the first to start with. */
 export function addPrinter() {
   const s = setup();
-  const list = s.printers ?? [];
+  const list = cleanPrinters(s.printers, s.instanceId) ?? [];
   if (list.length + 1 >= MAX_PRINTERS) return;
   const first = jobPrinters(s)[0];
   const { printerWatts: _w, ...one } = first;
-  useStore.setState({ setup: withPrinters(s, [...list, one]) });
+  useStore.setState({ setup: withPrinters(s, [...list, { ...one, instanceId: crypto.randomUUID() }]) });
 }
 
 /** Remove printer `i` (1 or more; the first one stays). */
 export function removePrinter(i: number) {
   const s = setup();
-  const list = s.printers ?? [];
+  const list = cleanPrinters(s.printers, s.instanceId) ?? [];
   if (i < 1 || i > list.length) return;
   const b = s.baseplatePrinter;
   const base = b === undefined || b === i ? undefined : b > i ? b - 1 : b;
@@ -46,7 +46,7 @@ export function setPrinterAt(i: number, patch: Partial<PrinterSetup>) {
     return;
   }
   const s = setup();
-  const list = s.printers ?? [];
+  const list = cleanPrinters(s.printers, s.instanceId) ?? [];
   const cur = list[i - 1];
   if (!cur) return;
   let next: PrinterSetup = { ...cur, ...patch };

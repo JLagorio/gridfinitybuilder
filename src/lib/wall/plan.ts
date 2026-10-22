@@ -103,6 +103,7 @@ export const LOCK_DEFAULT = true;
 
 /** Whether a part takes lock keys: it has hooks, each flush with its top (so the slot over the neck is open) with room over it for a key. */
 export function canLock(layout: AttachmentLayout, ctx: MountCtx): boolean {
+  if (ctx.native) return false;
   const hooks = layout.mounts.filter((m) => m.kind === 'hook');
   return (
     hooks.length > 0 &&
@@ -199,7 +200,7 @@ export function planExtras(
   // Raised text needs a flat face (on one that leans it's cut in).
   const style = a.labelStyle === 'inlaid' || (a.labelStyle === 'raised' && face?.flat !== false) ? a.labelStyle : undefined;
   if (face) extras.label = { text, face, ...(style ? { style } : {}) };
-  if (a.bolt === 'm3' || a.bolt === 'm4') {
+  if (!ctx.native && (a.bolt === 'm3' || a.bolt === 'm4')) {
     const sites = boltSites(def, opts, layout, ctx, a.bolt, has);
     if (!sites.length) notes.push('No room for a bolt: it needs a free slot behind a flat part of its back.');
     else {

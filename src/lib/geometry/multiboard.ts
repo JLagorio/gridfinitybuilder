@@ -53,6 +53,8 @@ export interface MultiboardOptions {
   screw: number;
   /** How the teeth fit the next tile's notches. */
   fit: GridFit;
+  /** Native attachment snaps; separate from the tile teeth's fit. */
+  attachmentFit: GridFit;
   /** Most squares a tile has each way (0: as many as the bed takes). */
   maxTile: number;
   /** Print one 2 × 2 tile to check the holes first. */
@@ -73,6 +75,7 @@ export const DEFAULT_MULTIBOARD: MultiboardOptions = {
   screwEvery: 3,
   screw: 4,
   fit: 'normal',
+  attachmentFit: 'normal',
   maxTile: 0,
   test: false,
 };
@@ -107,6 +110,7 @@ export function sanitizeMultiboard(raw: unknown): MultiboardOptions {
     screwEvery: int(r.screwEvery, 1, 20, d.screwEvery),
     screw: num(r.screw, 3, 5, d.screw),
     fit: pick(r.fit, ['snug', 'normal', 'loose'] as const, d.fit),
+    attachmentFit: pick(r.attachmentFit, ['snug', 'normal', 'loose'] as const, d.attachmentFit),
     maxTile: int(r.maxTile, 0, 40, d.maxTile),
     test: bool(r.test, d.test),
   };

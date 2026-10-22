@@ -6,6 +6,8 @@ import { packPlates, plateBed, type PackItem } from './layout/pack';
 import { pieceFootprint, type PrintSetup } from './layout/plan';
 import { makePieces } from './layout/split';
 import { binSpec, pieceMeshKey, type JobPart, type MeshSpec, type PrintJob } from './project';
+import { calibrationClearance } from './printProfiles';
+import { baseplatePrinter, printerSetup } from './layout/fleet';
 
 /**
  * A small kit to check tolerances before printing everything: a 2 × 2 cell
@@ -28,6 +30,9 @@ export function planTestFit(
   o: { haveBaseplate?: boolean } = {},
 ): PrintJob {
   const half = !!pitch.halfGrid;
+  const printerIndex = baseplatePrinter(setup);
+  const fit = calibrationClearance(setup, printerIndex);
+  setup = printerSetup(setup, printerIndex);
   const layout = computeLayout({
     ...DEFAULT_DRAWER,
     mode: 'grid',
@@ -37,6 +42,7 @@ export function planTestFit(
     pitchY: pitch.y,
     ...(half ? { halfGrid: true } : {}),
   });
+  if (fit) layout.binFitClearance = fit;
   const split = baseplate.connector !== 'none' && !o.haveBaseplate;
   const pieces = o.haveBaseplate ? [] : makePieces(layout, split ? [0, layout.xs[1], layout.plateW] : [0, layout.plateW], [0, layout.plateD]);
   const sites = connectorSites(layout, pieces, baseplate);

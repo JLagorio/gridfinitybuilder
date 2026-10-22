@@ -1,5 +1,5 @@
 import { history, useStore } from './store';
-import { NO_PRINTS, fingerprint, markPrinted, partId, printedOn, unmarkPrinted, type PrintedRecord } from '../lib/printed';
+import { NO_PRINTS, fingerprint, partId, printedOn, recordParts, resetParts, unmarkPrinted, type PrintedRecord, type PrintAttempt } from '../lib/printed';
 import type { JobPart, PrintJob } from '../lib/project';
 
 /**
@@ -16,7 +16,15 @@ function step(fn: () => void) {
 /** Record every part on these plates of the job as printed (parts already covered are left as they are). */
 export function markPlates(job: PrintJob, plates: number[]) {
   // Printing only what's changed, the plates are packed again without these: show them all.
-  step(() => useStore.setState((s) => ({ printed: markPrinted(s.printed, job, plates), ...(s.onlyChanged ? { ui: { ...s.ui, plate: -1 } } : {}) })));
+  markPieces(job, plates.flatMap((i) => job.plates[i]?.placements.map((p) => p.key) ?? []), 'printed');
+}
+
+export function markPieces(job: PrintJob, keys: readonly string[], outcome: PrintAttempt['outcome']) {
+  step(() => useStore.setState((s) => ({ printed: recordParts(s.printed, job, keys, outcome), ...(s.onlyChanged ? { ui: { ...s.ui, plate: -1 } } : {}) })));
+}
+
+export function resetPieces(job: PrintJob, keys: readonly string[]) {
+  step(() => useStore.setState((s) => ({ printed: resetParts(s.printed, job, keys) })));
 }
 
 /** Take back the prints that cover these plates' parts. */

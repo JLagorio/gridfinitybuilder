@@ -223,7 +223,7 @@ export function cleanFilament(v: unknown, i: number): FilamentSlot {
   const o = (v && typeof v === 'object' ? v : {}) as Partial<FilamentSlot>;
   const out: FilamentSlot = { colour: cleanHex(o.colour) ?? DEFAULT_PALETTE[i % DEFAULT_PALETTE.length].colour };
   if (typeof o.name === 'string' && o.name.trim()) out.name = o.name.trim().slice(0, 24);
-  if (MATERIALS.some((m) => m.id === o.material) && o.material !== 'PLA') out.material = o.material;
+  if (MATERIALS.some((m) => m.id === o.material)) out.material = o.material;
   const p = cleanPrice(o.price);
   if (p !== undefined) out.price = p;
   return out;
@@ -275,7 +275,7 @@ export function cleanColourFields(s: ColourFields): void {
 // ---------------------------------------------------------------------------
 
 /** The palette as edited, filled out with the defaults to `count` slots. */
-export function paletteOf(s: Pick<PrintSetup, 'filaments'> & { labelColour?: string; filamentPrice2?: number }, count = 0): FilamentSlot[] {
+export function paletteOf(s: Pick<PrintSetup, 'filaments' | 'profile'> & { labelColour?: string; filamentPrice2?: number }, count = 0): FilamentSlot[] {
   const own = s.filaments?.length ? s.filaments : null;
   const out: FilamentSlot[] = own ? own.map((f, i) => ({ ...cleanFilament(f, i) })) : [];
   // Setups that never went through cleanSetup (tests, older callers): the label filament is slot 2.
@@ -288,6 +288,7 @@ export function paletteOf(s: Pick<PrintSetup, 'filaments'> & { labelColour?: str
   }
   const n = Math.min(MAX_SLOTS, Math.max(count, out.length));
   for (let i = out.length; i < n; i++) out.push({ ...DEFAULT_PALETTE[i % DEFAULT_PALETTE.length] });
+  if (s.profile?.material) for (const f of out) if (!f.material) f.material = s.profile.material;
   return out;
 }
 
@@ -317,8 +318,8 @@ export function slotPrice(s: Pick<PrintSetup, 'filaments' | 'filamentPrice'> & {
 }
 
 /** Density of a slot's material, g/cm³. */
-export function slotDensity(s: Pick<PrintSetup, 'filaments'>, slot: number): number {
-  const m = s.filaments?.[slot - 1]?.material ?? 'PLA';
+export function slotDensity(s: Pick<PrintSetup, 'filaments' | 'profile'>, slot: number): number {
+  const m = s.filaments?.[slot - 1]?.material ?? s.profile?.material ?? 'PLA';
   return MATERIALS.find((x) => x.id === m)?.density ?? MATERIALS[0].density;
 }
 

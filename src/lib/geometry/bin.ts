@@ -115,6 +115,8 @@ export interface BinOptions extends BinVariantOptions, BinLabelOptions, BinAcces
   containers?: Partial<Record<ContainerType, unknown>>;
   /** The bin's own filament slot with multi-colour on (colours.ts): its body, lid, dividers and trays; not its label text. Not geometry (binKey leaves it out). */
   colour?: number;
+  /** Printer/material fit compensation per side of the feet only (positive makes them smaller). */
+  fitClearance?: number;
 }
 
 export const DEFAULT_BIN: BinOptions = {
@@ -200,6 +202,7 @@ export function binKey(o: BinOptions, cells?: Partial<BinCells> | null): string 
   return [
     ...cellPart,
     ...placePart,
+    ...(o.fitClearance ? [`fit${o.fitClearance}`] : []),
     o.unitsX,
     o.unitsY,
     heightKey(o),
@@ -249,11 +252,15 @@ export function binLabel(o: BinOptions, cells?: Partial<BinCells> | null): strin
  * edge cells; off-center by the stretch, if any), bin-centered, from z = 0 to
  * just above BASE_PROFILE_HEIGHT. None for flat bases. Containers use these too.
  */
-export function buildFeet(w: Wasm, s: Scope, o: Pick<BinOptions, 'unitsX' | 'unitsY' | 'base'>, cells: BinCells): Manifold[] {
+export function buildFeet(w: Wasm, s: Scope, o: Pick<BinOptions, 'unitsX' | 'unitsY' | 'base' | 'fitClearance'>, cells: BinCells): Manifold[] {
   const feet: Manifold[] = [];
   if (o.base === 'flat') return feet;
   const { fx, fy } = stretchOffset(cells.stretch);
+  const clearance = Math.max(-0.2, Math.min(0.2, o.fitClearance || 0));
   const gap = GRID - BASE_TOP;
+  // A snugger lower profile tapers back to the nominal footprint at its top.
+  // The feet must never outgrow the body envelope used by bed checks/packing.
+  const inset = (value: number) => Math.max(0, value + clearance);
   const totalX = sum(cells.x);
   const totalY = sum(cells.y);
   for (let i = 0, x0 = fx - totalX / 2; i < o.unitsX; x0 += cells.x[i], i++) {
@@ -263,11 +270,11 @@ export function buildFeet(w: Wasm, s: Scope, o: Pick<BinOptions, 'unitsX' | 'uni
       feet.push(
         s.t(
           loftRoundedRect(w, x0 + cw / 2, y0 + cd / 2, cw - gap, cd - gap, BASE_TOP_RADIUS, [
-            { z: 0, inset: BASE_PROFILE_DEPTH },
-            { z: BASE_PROFILE.chamfer1, inset: BASE_PROFILE.chamfer2 },
-            { z: BASE_PROFILE.chamfer1 + BASE_PROFILE.vertical, inset: BASE_PROFILE.chamfer2 },
-            { z: BASE_PROFILE_HEIGHT, inset: 0 },
-            { z: BASE_PROFILE_HEIGHT + 0.25, inset: 0 },
+            { z: 0, inset: inset(BASE_PROFILE_DEPTH) },
+            { z: BASE_PROFILE.chamfer1, inset: inset(BASE_PROFILE.chamfer2) },
+            { z: BASE_PROFILE.chamfer1 + BASE_PROFILE.vertical, inset: inset(BASE_PROFILE.chamfer2) },
+            { z: BASE_PROFILE_HEIGHT, inset: inset(0) },
+            { z: BASE_PROFILE_HEIGHT + 0.25, inset: inset(0) },
           ]),
         ),
       );
@@ -406,6 +413,7 @@ export function sanitizeBin(o: BinOptions): BinOptions {
   const lip = o.lip === undefined ? true : !!o.lip;
   return {
     ...o,
+    ...(o.fitClearance ? { fitClearance: Math.round(Math.max(-0.2, Math.min(0.2, Number(o.fitClearance) || 0)) * 100) / 100 } : {}),
     // Cells: up to 12 u, which is 24 cells on a half-grid drawer (the UI keeps full-grid bins to 12).
     unitsX: int(o.unitsX, 1, MAX_CELLS),
     unitsY: int(o.unitsY, 1, MAX_CELLS),

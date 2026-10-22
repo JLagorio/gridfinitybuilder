@@ -101,6 +101,8 @@ export const attachmentLabel = (a: Pick<PlacedAttachment, 'label' | 'contents' |
 
 /** The board an attachment is for: its slots and thickness. */
 export interface MountCtx {
+  /** Square-grid native snap, sized from the board's opening. Unset: Skådis slots. */
+  native?: { kind: 'opengrid' | 'multiboard'; face: number; ring: number };
   /** Board thickness, mm. */
   t: number;
   /** Slot width and length, mm. */

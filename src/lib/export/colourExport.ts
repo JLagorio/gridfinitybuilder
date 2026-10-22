@@ -96,14 +96,14 @@ export function slotColours(setup: ColourSetupFields, count: number): string[] {
 const f4 = (v: number) => String(Math.round(v * 1e4) / 1e4);
 
 /** Bambu Studio's per-plate layer changes (see the module comment); null when no plate has any. */
-export function bambuLayerChanges(setup: ColourSetupFields, plates: { plate: number; changes: PlateChanges | null }[]): string | null {
+export function bambuLayerChanges(setup: ColourSetupFields, plates: { plate: number; changes: PlateChanges | null }[], layers: { first: number; height: number } = LAYERS): string | null {
   const lines: string[] = [];
   const colours = slotColours(setup, 16);
   for (const { plate, changes } of plates) {
     if (!changes?.changes.length) continue;
     lines.push('<plate>', `<plate_info id="${plate + 1}"/>`);
     for (const c of changes.changes) {
-      const z = f4(layerTop(c.z, LAYERS));
+      const z = f4(layerTop(c.z, layers));
       const colour = colours[c.slot - 1] ?? '#808080';
       if (changes.pause) {
         const msg = escapeXml(`Load ${slotName(setup, c.slot)} (slot ${c.slot})`);

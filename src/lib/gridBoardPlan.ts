@@ -25,6 +25,7 @@ import {
   type OpenGridOptions,
 } from './geometry/opengrid';
 import { MULTIBOARD, multiboardTileSize, multiboardTileSpecs, planMultiboard, sanitizeMultiboard, type MultiboardOptions } from './geometry/multiboard';
+import type { WallBoard } from './wall/plan';
 
 type Input = Parameters<typeof import('./enclosures').planEnclosure>[0];
 
@@ -84,6 +85,24 @@ function boardPlan(
   const W = b.cols * b.P;
   const H = b.rows * b.P;
   const name = GRID_BOARD_NAMES[b.kind];
+  const og = sanitizeOpenGrid(d.drawer.opengrid);
+  const mb = sanitizeMultiboard(d.drawer.multiboard);
+  const wall: WallBoard = {
+    W,
+    H,
+    front: b.T,
+    slots: Array.from({ length: b.rows }, (_, row) => Array.from({ length: b.cols }, (_, col): [number, number] => [(col + 0.5) * b.P, (row + 0.5) * b.P])).flat(),
+    outlines: b.tiles.map((t) => [[t.c0 * b.P, t.r0 * b.P], [t.c1 * b.P, t.r0 * b.P], [t.c1 * b.P, t.r1 * b.P], [t.c0 * b.P, t.r1 * b.P]]),
+    ctx: {
+      t: b.T,
+      pitch: b.P / 2,
+      slotW: b.kind === 'opengrid' ? OPENGRID.pitch - 2 * OPENGRID.lip : mb.hole,
+      slotL: b.kind === 'opengrid' ? OPENGRID.pitch - 2 * OPENGRID.lip : mb.hole,
+      fit: b.kind === 'opengrid' ? og.attachmentFit : mb.attachmentFit,
+      behind: 0,
+      native: { kind: b.kind, face: b.kind === 'opengrid' ? 26.4 : mb.holeFace, ring: b.kind === 'opengrid' ? OPENGRID.lipDepth : mb.ring },
+    },
+  };
   const info: GridBoardInfo = {
     kind: b.kind,
     cols: b.cols,
@@ -117,6 +136,7 @@ function boardPlan(
     warnings: [...b.warnings, ...(b.error ? [b.error] : [])],
     binNotes: [],
     room: Infinity,
+    wall,
     plateName: name,
     scene: {
       kind: b.kind,
@@ -128,6 +148,7 @@ function boardPlan(
       seat: b.T,
       box: { x0: 0, y0: 0, x1: W, y1: H, h: b.T },
       info: { grid: info },
+      wall: { board: wall, placed: [] },
     },
     map: b.map(info),
   };
@@ -226,6 +247,8 @@ function planOpenGridBoard(d: Input, layout: GridLayout, setup: PrintSetup, area
         ? 'openGrid snaps push into the squares from either face; openGrid accessories (and Multiconnect ones on its snaps) go on them.'
         : 'openGrid snaps (lite ones, 3.4 mm) push into the squares; openGrid accessories (and Multiconnect ones on its snaps) go on them.',
     );
+    if (d.drawer.attachments?.length)
+      steps.push('Gridfit attachments have integrated openGrid snaps. Print the three fit-test tabs, choose the fit that clicks in and holds, then press each attachment into its planned openings while supporting the board. Check retention with the intended load.');
   }
   return boardPlan(d, layout, setup, {
     kind: 'opengrid',
@@ -287,6 +310,8 @@ function planMultiboardBoard(d: Input, layout: GridLayout, setup: PrintSetup, ar
     steps.push(
       `Multiboard snaps click into the large holes${o.threads ? ', big-thread parts screw into them' : ''}; pegboard hooks go in the peg holes${o.pegThreads ? ', small-thread parts screw into them' : ''}.`,
     );
+    if (d.drawer.attachments?.length)
+      steps.push('Gridfit attachments have integrated snaps sized from this board’s large holes. Print the three fit-test tabs, choose the fit that clicks in and holds, then press each attachment into its planned openings while supporting the board. Check retention with the intended load.');
   }
   return boardPlan(d, layout, setup, {
     kind: 'multiboard',

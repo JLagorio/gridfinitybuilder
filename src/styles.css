@@ -110,10 +110,12 @@ button.wide {
 
 .topbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 18px;
-  height: 52px;
-  padding: 0 14px;
+  row-gap: 6px;
+  min-height: 52px;
+  padding: 6px 14px;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
@@ -137,6 +139,7 @@ button.wide {
   gap: 4px;
 }
 .tabs button {
+  white-space: nowrap;
   border: none;
   background: none;
   padding: 7px 12px;

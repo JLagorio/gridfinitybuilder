@@ -33,6 +33,7 @@
 import type { Manifold, Vec2, Wasm } from '../geometry/kernel';
 import type { Scope } from '../geometry/kernel';
 import type { AttachmentLayout, MountCtx, MountKind, MountSite, PrintPose } from './registry';
+import { nativeMountBox, nativeMountSolid } from './nativeMount';
 
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
 
@@ -137,6 +138,7 @@ export function siteAt(layout: Pick<AttachmentLayout, 'anchor'>, site: MountSite
 
 /** A mount's box in the part's frame (x0..x1, y0..y1, z0..z1; behind the board is z < 0). */
 export function mountBox(kind: MountKind, at: Vec2, ctx: MountCtx): { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number } {
+  if (ctx.native) return nativeMountBox(kind, at, ctx);
   const bottom = at[1] - ctx.slotL / 2;
   if (kind === 'clip') {
     const w = clipWidth(ctx);
@@ -372,6 +374,7 @@ export function mountSolids(w: Wasm, s: Scope, layout: AttachmentLayout, ctx: Mo
   const barbed = (m: MountSite) => barbs !== 'ends' || (m.dj === top && (m.di === Math.min(...row) || m.di === Math.max(...row)));
   return layout.mounts.map((m) => {
     const at = siteAt(layout, m, ctx);
+    if (ctx.native) return nativeMountSolid(w, s, at, ctx, m.kind, layout.pose, barbed(m));
     return m.kind === 'clip' ? clipSolid(w, s, at, ctx, barbed(m)) : m.kind === 'stud' ? studSolid(w, s, at, ctx) : hookSolid(w, s, at, ctx);
   });
 }

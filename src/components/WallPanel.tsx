@@ -19,6 +19,8 @@ import { DEFAULT_MATERIAL, MATERIALS, loadCheck, loadLine, slotsUnder, type Mate
 import { GROUP_LABELS, attachmentUi, attachmentUis, type AttachmentUi } from '../lib/wall/ui';
 import '../lib/wall/kinds/all';
 import { sanitizeSkadis } from '../lib/geometry/skadis';
+import { sanitizeOpenGrid } from '../lib/geometry/opengrid';
+import { sanitizeMultiboard } from '../lib/geometry/multiboard';
 import type { PrintJob } from '../lib/project';
 import {
   addAttachment,
@@ -82,9 +84,10 @@ export function WallPanel({ job }: { job: PrintJob }) {
   // My attachments the search finds (the picker's Mine group).
   const mine = useMineCount(query.trim().toLowerCase());
 
-  if (!wall) return <Section title="Attachments">{<p className="muted">The board can't be planned yet: check its size on the Skådis board tab.</p>}</Section>;
+  if (!wall) return <Section title="Attachments">{<p className="muted">The board can't be planned yet: check its size on the board tab.</p>}</Section>;
+  const native = wall.board.ctx.native;
   // What the selected one's mounts hold (lib/wall/load.ts), and what it's meant to.
-  const load = sel && def && placed ? loadCheck(sel, def, def.sanitize(sel.opts), wall.board.ctx, slotsUnder(placed, wall.board)) : null;
+  const load = !native && sel && def && placed ? loadCheck(sel, def, def.sanitize(sel.opts), wall.board.ctx, slotsUnder(placed, wall.board)) : null;
 
   // The palette, by group; a search shows every match with its group open.
   const q = query.trim().toLowerCase();
@@ -103,6 +106,13 @@ export function WallPanel({ job }: { job: PrintJob }) {
 
   return (
     <>
+      {native && (
+        <Section title={`${native.kind === 'opengrid' ? 'openGrid' : 'Multiboard'} attachments`}>
+          <p className="field-hint">These parts print with integrated snaps for this board. Choose a hook, bin, shelf or any other part below, then drag it into place. The snap follows this board’s dimensions.</p>
+          <button className="wide" onClick={() => addAttachment('fitTest', wall.board, wall.placed)}>Add native snap fit test</button>
+          <p className="field-hint">Print the snug, normal and loose tabs first, then choose the fit below. PETG is recommended for the flexible rails. Snap retention and load capacity need a physical test on your board.</p>
+        </Section>
+      )}
       {group.length > 1 && <GroupSection ids={group} board={wall.board} placed={wall.placed} />}
       {sel && def && (
         <Section
@@ -122,19 +132,19 @@ export function WallPanel({ job }: { job: PrintJob }) {
           <AttachmentContentsField a={sel} />
           {placed && <CommonFields a={sel} def={def} placed={placed} ctx={wall.board.ctx} />}
           <HoldsField a={sel} def={def} />
-          <AttachmentFields
+          {native && sel.type === 'fitTest' ? <p className="field-hint">Three native snap tabs: one notch is snug, two normal, three loose. Pick the one that clicks into the board and stays secure, then set Native snap fit below.</p> : <AttachmentFields
             def={def}
             ui={attachmentUi(sel.type)}
             opts={sel.opts}
             held={held}
             ctx={wall.board.ctx}
             onChange={(p) => setAttachmentOpts(sel.id, p)}
-          />
+          />}
           {placed && (
             <div className="field-hint">
               {fmt(placed.x1 - placed.x0)} wide × {fmt(placed.y1 - placed.y0)} high, {fmt(placed.depth)} out from the board.{' '}
               {placed.ok
-                ? `${placed.mounts.filter((m) => m.kind !== 'stud').length} ${placed.layout.pose === 'side' ? 'hook' : 'clip'}(s) hold it.`
+                ? `${placed.mounts.filter((m) => m.kind !== 'stud').length} ${native ? 'native snap' : placed.layout.pose === 'side' ? 'hook' : 'clip'}(s) hold it.`
                 : placed.fit
                   ? 'It doesn’t fit here: its mounts don’t all find slots.'
                   : 'It doesn’t fit anywhere on this board: make it narrower or shorter.'}{' '}
@@ -169,7 +179,7 @@ export function WallPanel({ job }: { job: PrintJob }) {
         </Section>
       )}
 
-      {!list.length && <StartFromTemplate />}
+      {!list.length && !native && <StartFromTemplate />}
 
       <Section title="Add to the board">
         <p className="muted small">
@@ -243,15 +253,21 @@ export function WallPanel({ job }: { job: PrintJob }) {
 
       <Section title="Fit">
         <Segmented
-          label="Clips fit the slots"
-          value={o.fit}
+          label={native ? 'Native snap fit' : 'Clips fit the slots'}
+          value={wall.board.ctx.fit}
           options={[
             { value: 'snug', label: 'Snug', title: 'For a board whose slots came out large' },
             { value: 'normal', label: 'Normal' },
             { value: 'loose', label: 'Loose', title: 'For tight slots, or brittle filament' },
           ]}
-          onChange={(fit) => setDrawer({ skadis: { ...o, fit } })}
-          hint={`For this board: ${fmt(o.thickness)} thick, ${o.slotW} × ${o.slotL} mm slots. Clips push straight in and drop onto the slot bottoms; lift and pull firmly to take one off. PETG holds up best. Boards run 4.8 to 5.5 mm thick: measure yours with the fit test’s thickness gauge and set Thickness on the board’s tab to it, so hooks hang snug.`}
+          onChange={(fit) => native?.kind === 'opengrid'
+            ? setDrawer({ opengrid: { ...sanitizeOpenGrid(drawer.opengrid), attachmentFit: fit } })
+            : native?.kind === 'multiboard'
+              ? setDrawer({ multiboard: { ...sanitizeMultiboard(drawer.multiboard), attachmentFit: fit } })
+              : setDrawer({ skadis: { ...o, fit } })}
+          hint={native
+            ? `${fmt(wall.board.ctx.t)} board, ${2 * wall.board.ctx.pitch} mm grid. Push the snaps straight into the openings; support the board while inserting or removing them. The inserts stay inside the board’s thickness. This setting changes attachments only.`
+            : `For this board: ${fmt(o.thickness)} thick, ${o.slotW} × ${o.slotL} mm slots. Clips push straight in and drop onto the slot bottoms; lift and pull firmly to take one off. PETG holds up best. Boards run 4.8 to 5.5 mm thick: measure yours with the fit test’s thickness gauge and set Thickness on the board’s tab to it, so hooks hang snug.`}
         />
       </Section>
     </>
@@ -362,7 +378,7 @@ function CommonFields({ a, def, placed, ctx }: { a: PlacedAttachment; def: Attac
           onChange={(lock) => set({ lock })}
         />
       )}
-      {def.backPlate?.(opts, placed.layout, ctx) !== null && (
+      {!ctx.native && def.backPlate?.(opts, placed.layout, ctx) !== null && (
         <Segmented
           label="Bolt it on"
           value={a.bolt ?? 'off'}

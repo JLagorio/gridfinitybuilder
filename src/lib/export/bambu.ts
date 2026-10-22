@@ -5,6 +5,7 @@ import type { PrintSetup } from '../layout/plan';
 import { bambuLayerChanges, meshBodySlots, plateChanges, slotColours, type PlateChanges } from './colourExport';
 import { coloursOn, paletteOf } from '../colours';
 import { vaseBottomLayers, type SpiralPrint } from '../geometry/containers/vase';
+import { profileOf, type ProcessQuality } from '../printProfiles';
 
 /**
  * Bambu Studio project 3MF with one plate per print plate.
@@ -139,6 +140,52 @@ const FILAMENT_KEYS = [
   'filament_extruder_compatibility',
   'default_filament_colour',
 ] as const;
+
+export interface BambuProfileBundle {
+  machine: string;
+  base: Record<string, unknown>;
+  processes: Record<ProcessQuality, { name: string; settings: Record<string, unknown> }>;
+  materials: Record<string, { name: string; settings: Record<string, unknown> }>;
+}
+
+/** Apply only real compatible presets baked from Bambu Studio, including every filament slot. */
+export function withPrintProfileSettings(bundle: BambuProfileBundle, setup: PrintSetup): string {
+  const choice = profileOf(setup);
+  const process = bundle.processes[choice.process];
+  if (!process) throw new Error('This nozzle has no compatible process preset. Choose another process.');
+  const palette = paletteOf(setup, Math.max(1, setup.filaments?.length ?? 0));
+  const selected = palette.map((f) => {
+    const material = f.material ?? choice.material;
+    const preset = bundle.materials[material];
+    if (!preset) throw new Error(`${material} has no compatible preset for ${bundle.machine}. Choose a supported material before exporting.`);
+    return preset;
+  });
+  const cfg = JSON.parse(withFilaments(JSON.stringify(bundle.base), selected.length)) as Record<string, unknown>;
+  for (const [key, value] of Object.entries(process.settings)) if (key in cfg) cfg[key] = value;
+  cfg.print_settings_id = process.name;
+  cfg.printer_settings_id = bundle.machine;
+  const variants = new Set<string>(FILAMENT_VARIANT_KEYS);
+  const self = (cfg.filament_self_index as unknown[] | undefined)?.map(Number) ?? selected.map((_, i) => i + 1);
+  const keys = new Set(selected.flatMap((p) => Object.keys(p.settings)));
+  for (const key of keys) {
+    if (!(key in cfg) || ['filament_self_index', 'filament_extruder_variant', 'filament_settings_id', 'compatible_printers', 'compatible_printers_condition'].includes(key)) continue;
+    const values = selected.map((p) => p.settings[key] ?? bundle.base[key]);
+    if (variants.has(key)) {
+      const seen = new Map<number, number>();
+      cfg[key] = self.map((slot) => {
+        const variant = seen.get(slot) ?? 0; seen.set(slot, variant + 1);
+        const v = values[slot - 1];
+        return Array.isArray(v) ? v[Math.min(variant, v.length - 1)] : v;
+      });
+    } else if (Array.isArray(cfg[key])) {
+      cfg[key] = values.map((v) => Array.isArray(v) ? v[0] : v);
+    } else cfg[key] = values[0];
+  }
+  cfg.filament_settings_id = selected.map((p) => p.name);
+  cfg.inherits_group = ['', ...selected.map(() => ''), ''];
+  cfg.different_settings_to_system = ['', ...selected.map(() => ''), ''];
+  return JSON.stringify(cfg);
+}
 
 /**
  * Grow single-filament project settings to `count` filaments, all copies of
@@ -560,7 +607,7 @@ export function exportBambuProject(
     title: 'Gridfinity drawer',
     // Filament 2 prints inlaid label text; with multi-colour, every slot is the palette's.
     ...(multi
-      ? { palette: slotColours(setup, 16), layerChanges: bambuLayerChanges(setup, plates.map((pl, i) => ({ plate: i, changes: pl.changes ?? null }))) }
+      ? { palette: slotColours(setup, 16), layerChanges: bambuLayerChanges(setup, plates.map((pl, i) => ({ plate: i, changes: pl.changes ?? null })), { first, height: layer }) }
       : { filamentColours: legacy.length > 1 ? [legacy[1].colour.toUpperCase()] : undefined }),
   });
 }
