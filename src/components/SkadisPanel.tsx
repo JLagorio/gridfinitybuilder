@@ -67,8 +67,17 @@ export function SkadisPanel({ job }: { job: PrintJob }) {
 
   const patternHint = {
     skadis: `Columns ${step} apart, the slots in a column ${2 * p.pitch} mm apart, every other column ${step} higher.${p.pitch === 20 ? ' Standard Skådis hooks fit.' : ' At 20 mm standard Skådis hooks fit.'}`,
-    square: `A square grid, slots ${2 * p.pitch} mm apart both ways (openGrid-like at a 14 mm step).${hex ? '' : ' Seams run between the slots and cost none.'}`,
+    square: `A square grid, slots ${2 * p.pitch} mm apart both ways (openGrid-like at a 14 mm step).`,
     dense: `A slot every ${step}: twice the slots, so attachments sit at any step.${p.pitch > o.pitch ? ` The step is ${step} at least, 4 mm longer than a slot.` : ''}`,
+  }[o.pattern];
+  const rectSeamHint = {
+    skadis: o.continuous
+      ? `Slots in each row stay ${2 * p.pitch} mm apart across vertical seams. The adjoining tiles each form half of a seam slot.`
+      : 'Vertical seams omit a column of slots. Horizontal seams split slots between adjoining tiles.',
+    square: 'Seams run between the rows and columns of slots.',
+    dense: o.continuous
+      ? `Slots stay ${step} apart across both vertical and horizontal seams.`
+      : 'Each vertical seam omits a column of slots. Each horizontal seam omits a row.',
   }[o.pattern];
   const hangHint = {
     screws: 'Screwed to the wall through countersunk holes in the board.',
@@ -82,13 +91,13 @@ export function SkadisPanel({ job }: { job: PrintJob }) {
 
   const joinHint = hex
     ? o.join === 'none'
-      ? 'Each hexagon is screwed up on its own: line them up carefully for a part to span two.'
-      : `${info?.plates ?? 0} joint plates on the back across the gaps between hexagons side by side hold them in line, so a part can span two. Every hexagon has the pockets, so they stay one part.`
+      ? o.continuous ? 'Assemble the numbered pieces edge-to-edge; screw through each piece’s mounting holes.' : 'Each hexagon is screwed up on its own: line them up carefully for a part to span two.'
+      : `${info?.plates ?? 0} joint plates on the back across the gaps between hexagons side by side hold them in line, so a part can span two. ${o.continuous ? 'Numbered pieces have pockets matched to their neighbors.' : 'Every hexagon has the pockets, so they stay one part.'}`
     : !several
       ? 'The board prints in one piece: no seams to join.'
       : o.join === 'none'
         ? 'Tiles butt together; each is screwed up on its own.'
-        : `${info?.tabs ?? 0} dovetail tabs and ${info?.plates ?? 0} joint plates. Tabs lock the tiles together in the board's plane; plates press into pockets on the back across the seams and keep it flat (always where seams cross).`;
+        : `${info?.tabs ?? 0} dovetail tabs and ${info?.plates ?? 0} joint plates. Tabs lock the tiles together. Plates press into pockets on the back to keep the board flat. Joints fit between slots.`;
 
   return (
     <FindPanel index={SKADIS_INDEX} placeholder="Find a setting…">
@@ -99,13 +108,13 @@ export function SkadisPanel({ job }: { job: PrintJob }) {
             value={have ? 'attachments' : 'all'}
             options={[
               { value: 'all', label: 'Board and attachments' },
-              { value: 'attachments', label: 'Just attachments', title: 'You have the board already: print only what hangs on it' },
+              { value: 'attachments', label: 'Just bins & attachments', title: 'You have the board already: print only what hangs on it' },
             ]}
             onChange={(v) => setHave(v === 'attachments')}
             hint={
               have
                 ? 'The board isn’t printed: give its size (or pick a standard one) and thickness, and the attachments are made to fit it.'
-                : 'Have a board already? Pick Just attachments to print only what hangs on it.'
+                : 'Have a board already? Pick Just bins & attachments to print only what hangs on it.'
             }
           />
           {have && (
@@ -167,13 +176,15 @@ export function SkadisPanel({ job }: { job: PrintJob }) {
             onChange={(shape) => set({ shape })}
             hint={
               hex
-                ? `Each hexagon is a board of its own, screwed up in its ${byTiles ? 'top and bottom corners, every one the same part' : 'left and right corners'}. Frames, zones and other ways to hang are for rectangles.`
-                : o.pattern === 'square'
-                  ? 'Seams run along the empty columns and rows between the slots.'
-                  : o.pattern === 'dense'
-                    ? 'Seams take the place of a column or a row of slots.'
-                    : 'Upright seams take the place of a column of slots; level seams run through a row of slots, so the slots they cut are whole once the tiles are together.'
+                ? o.continuous ? 'Numbered hexagons form one insert grid; shared edges complete the slots. Screw holes sit between inserts or at exposed corners. Frames, zones and other ways to hang are for rectangles.' : `Each hexagon is a board of its own, screwed up in its ${byTiles ? 'top and bottom corners, every one the same part' : 'left and right corners'}. Frames, zones and other ways to hang are for rectangles.`
+                : rectSeamHint
             }
+          />
+          <Toggle
+            label="Continuous insert grid"
+            checked={!!o.continuous}
+            onChange={(continuous) => set({ continuous })}
+            hint="Keep the slot pattern aligned across shared edges. Reprint tiles marked as changed after editing the board."
           />
         </Find>
         <Find id="skadis-pattern" set={changed('pattern', 'pitch')}>
@@ -261,7 +272,7 @@ export function SkadisPanel({ job }: { job: PrintJob }) {
                   onChange={(hexWidth) => set({ hexWidth })}
                 />
               )}
-              <LengthInput label="Gap between" value={o.hexGap} min={0} max={50} onChange={(hexGap) => set({ hexGap })} />
+              {o.continuous ? <p className="field-hint">Tile gap: 0 mm. Continuous inserts need tiles to meet edge-to-edge.</p> : <LengthInput label="Gap between" value={o.hexGap} min={0} max={50} onChange={(hexGap) => set({ hexGap })} />}
             </div>
             <div className="field-hint">{byTiles ? 'Between neighbouring hexagons.' : 'Corner to corner. Empty: the largest the bed and the space take.'}</div>
           </Find>

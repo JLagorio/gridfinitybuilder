@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useRef, useState } from 'react';
-import { allDrawers, printDrawers, selectedIds, useStore, useUnits } from '../state/store';
+import { allDrawers, printDrawers, selectedPrintIds, useStore, useUnits } from '../state/store';
 import { LengthInput, Section, Segmented, Toggle } from './fields';
 import { Combobox } from './combobox';
 import { bedExclusion, findPrinter, type BedRect } from '../lib/printers';
@@ -29,6 +29,8 @@ import { HaveBaseplateNotes, NothingToPrint } from './PrintWhat';
 import { isOwned } from '../lib/external';
 import { completeProjectFile, createLibraryProject, openLibraryFile } from '../state/projectLibrary';
 import { PrintPieces, type PieceFormat } from './PrintPieces';
+import { clearPrintPieces } from '../state/printPieces';
+import { usesAttachments } from '../lib/haveBaseplate';
 
 // The Colours section (palette, roles, strategies) loads with the print tab's first render, beside it.
 const loadColours = once(() => import('./ColourSection'));
@@ -56,15 +58,21 @@ export function PrintPanel({ job }: { job: PrintJob }) {
   const drawers = allDrawers(store);
   const printing = printDrawers(store);
   const multi = job.drawers.length > 1;
-  // Just the bins selected on the Bins tab (store PrintScope 'selected').
+  // Selected bins or board attachments, with their companion parts.
   const selected = store.printScope === 'selected';
-  const nSelected = selectedIds(ui).filter((id) => store.bins.some((b) => b.id === id)).length;
+  const selectedBoard = usesAttachments(store.drawer);
+  const selectedThings = selectedBoard ? 'bins & attachments' : 'bins';
+  const nSelected = selectedPrintIds(store).length;
+  const boards = printing.some((d) => usesAttachments(d.drawer));
+  const onlyBoards = !!printing.length && printing.every((d) => usesAttachments(d.drawer));
+  const baseLabel = onlyBoards ? 'Board' : boards ? 'Boards & baseplates' : 'Baseplate';
+  const itemLabel = boards ? 'Bins & attachments' : 'Bins';
   const slug = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  const stamp = (multi ? `${job.drawers.length}-drawers` : slug(printing[0]?.name ?? '') || `${job.layout.nx}x${job.layout.ny}`) + (selected ? '-selected-bins' : '');
+  const stamp = (multi ? `${job.drawers.length}-drawers` : slug(printing[0]?.name ?? '') || `${job.layout.nx}x${job.layout.ny}`) + (selected ? selectedBoard ? '-selected-attachments' : '-selected-bins' : '');
   // Pieces of a baseplate you have ("Just bins") are only drawn, never printed.
   const nPieces = job.drawers.reduce((t, d) => t + (d.haveBaseplate ? 0 : d.plan.pieces.length), 0);
   // Bins you already have (lib/external.ts) never print.
-  const nBins = printing.reduce((t, d) => t + d.bins.filter((b) => !isOwned(b)).length, 0);
+  const nBins = printing.reduce((t, d) => t + (usesAttachments(d.drawer) ? d.drawer.attachments?.length ?? 0 : d.bins.filter((b) => !isOwned(b)).length), 0);
   const allHave = printing.every((d) => d.drawer.haveBaseplate);
   const someHave = printing.filter((d) => d.drawer.haveBaseplate);
   // Several printers (fleet.ts): each gets its own project, with its plates and settings.
@@ -222,7 +230,7 @@ export function PrintPanel({ job }: { job: PrintJob }) {
                     { value: 'pick' as const, label: 'Choose' },
                   ]
                 : []),
-              { value: 'selected', label: `Selected bins (${nSelected})`, title: 'Just the bins selected on the Bins tab, without the baseplate' },
+              { value: 'selected', label: `Selected ${selectedThings} (${nSelected})`, title: selectedBoard ? 'Just the bins and attachments selected on the Attachments tab, without the board' : 'Just the bins selected on the Bins tab, without the baseplate' },
             ]}
             onChange={(scope) =>
               store.setPrintScope(scope, scope === 'pick' && !store.printPick.length ? [store.activeDrawerId] : undefined)
@@ -247,8 +255,9 @@ export function PrintPanel({ job }: { job: PrintJob }) {
           )}
           {selected ? (
             <p className="muted small">
-              Only the bins selected on the Bins tab print, with their lids and inserts, and no baseplate. Select more there with Shift-click,
-              or Shift-drag around them.
+              {selectedBoard
+                ? 'Only the bins and attachments selected on the Attachments tab print, with their companion parts and no board. Select more there with Shift-click or Select several.'
+                : 'Only the bins selected on the Bins tab print, with their lids and inserts, and no baseplate. Select more there with Shift-click, or Shift-drag around them.'}
             </p>
           ) : (
             drawers.length > 1 && (
@@ -303,25 +312,32 @@ export function PrintPanel({ job }: { job: PrintJob }) {
       <Section title="Export" find="export">
         <Find id="export-what">
           <HaveBaseplateNotes drawers={printing} selected={selected} />
+          <button className="wide" onClick={() => {
+            clearPrintPieces();
+            useStore.setState({ include: { baseplate: false, bins: true }, onlyChanged: false });
+            store.setUI({ plate: -1 });
+          }} title="Print bins and their companion parts without board tiles, baseplates or enclosure parts">
+            {boards ? 'Just bins & attachments' : 'Just bins'}
+          </button>
           <Toggle
-            label="Baseplate"
+            label={baseLabel}
             checked={include.baseplate}
             onChange={(v) => store.setInclude({ baseplate: v })}
             hint={
               selected
-                ? 'Not with the selected bins.'
+                ? `Not with the selected ${selectedThings}.`
                 : allHave
-                  ? 'No difference here: no baseplate prints (see above).'
+                  ? `No difference here: ${onlyBoards ? 'the board is' : boards ? 'the boards and baseplates are' : 'the baseplate is'} not printed (see above).`
                   : someHave.length
                     ? `Not for ${someHave.map((d) => d.name).join(', ')}: you have ${someHave.length > 1 ? 'theirs' : 'its'}.`
                     : undefined
             }
           />
           <Toggle
-            label={`Bins (${nBins})`}
+            label={`${itemLabel} (${nBins})`}
             checked={include.bins}
             onChange={(v) => store.setInclude({ bins: v })}
-            hint={nBinPlates ? `${nBinPlates} plate${nBinPlates > 1 ? 's' : ''} of bins` : undefined}
+            hint={nBinPlates ? `${nBinPlates} plate${nBinPlates > 1 ? 's' : ''} of ${itemLabel.toLowerCase()}` : undefined}
           />
         </Find>
         <Find id="only-changed" set={onlySet}>
@@ -366,15 +382,15 @@ export function PrintPanel({ job }: { job: PrintJob }) {
               <button disabled={!!progress || !job.plates.length} onClick={exportStepZip} title="One STEP file per plate, parts arranged, flat faces for CAD">
                 Plates as STEP (.zip)
               </button>
-              <button
+              {!boards && <button
                 disabled={!!progress || (!nPieces && !nBins)}
                 onClick={exportAssembled}
                 title="Baseplate, bins, lids and label plates put together, one solid per part, for CAD"
               >
                 {multi ? 'Full drawers assembled (.step)' : 'Full drawer assembled (.step)'}
-              </button>
+              </button>}
             </div>
-            {job.picked !== undefined && <div className="field-hint">The assembled STEP is the full layout for CAD. Plate exports and individual downloads contain your chosen pieces.</div>}
+            {!boards && job.picked !== undefined && <div className="field-hint">The assembled STEP is the full layout for CAD. Plate exports and individual downloads contain your chosen pieces.</div>}
             {notInStep > 0 && (
               <div className="field-hint">
                 STEP files leave out {notInStep === 1 ? 'the imported bin that isn’t' : `the ${notInStep} imported bins that aren’t`} a closed solid; the 3MF,
@@ -382,7 +398,7 @@ export function PrintPanel({ job }: { job: PrintJob }) {
               </div>
             )}
             <div className="button-row">
-              <button disabled={!nPieces} onClick={exportMap}>
+              <button disabled={!nPieces || !include.baseplate || allHave || selected} onClick={exportMap}>
                 {multi ? 'Assembly maps (.txt)' : 'Assembly map (.txt)'}
               </button>
             </div>

@@ -1,0 +1,61 @@
+/* Both SVG editors keep their controls outside the zoomed drawing. */
+.wall-editor,
+.board-tiles {
+  flex-direction: column;
+  gap: 6px;
+  overflow: hidden;
+}
+.wall-editor > svg[data-testid],
+.board-tiles > svg[data-testid] {
+  flex: 1 1 0;
+  min-height: 0;
+  touch-action: none;
+}
+.board-viewport-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  flex: none;
+}
+.board-viewport-toolbar button {
+  font-size: 12px;
+  padding: 5px 8px;
+  min-height: 30px;
+}
+.board-viewport-toolbar button[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.board-viewport-toolbar output {
+  min-width: 42px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.board-viewport-hint {
+  color: var(--muted);
+  font-size: 11px;
+  margin-left: 4px;
+}
+svg.board-viewport-pan,
+svg.board-viewport-pan * {
+  cursor: grab;
+}
+.we-tile.selected {
+  stroke: var(--accent);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.we-slots { pointer-events: none; }
+.bt-att { cursor: pointer; }
+.bt-att.selected { stroke: var(--accent); stroke-width: 2; fill: var(--accent-soft); }
+.wall-editor .we-fit { top: auto; bottom: 12px; }
+@media (pointer: coarse) {
+  .board-viewport-toolbar button { min-height: 40px; }
+}
+@media (max-width: 760px) {
+  .board-viewport-hint { flex-basis: 100%; margin-left: 0; font-size: 10px; }
+}

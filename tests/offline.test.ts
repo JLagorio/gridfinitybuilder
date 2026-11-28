@@ -55,7 +55,8 @@ describe('precache list', () => {
 });
 
 /** The service worker running against an in-memory Cache Storage and a scripted network. */
-function runWorker(entries: PrecacheEntry[], net: { online: boolean; files: Record<string, string>; hang?: boolean }, opts: { instantTimers?: boolean } = {}) {
+function runWorker(entries: PrecacheEntry[], net: { online: boolean; files: Record<string, string>; hang?: boolean }, opts: { instantTimers?: boolean; scope?: string } = {}) {
+  const scope = opts.scope ?? 'https://example.test/app/';
   const listeners: Record<string, ((e: unknown) => void)[]> = {};
   const store = new Map<string, Map<string, Response>>();
   const keyUrl = (k: Request | string) => (typeof k === 'string' ? k : k.url);
@@ -76,7 +77,7 @@ function runWorker(entries: PrecacheEntry[], net: { online: boolean; files: Reco
     if (req instanceof Request) modes.push(req.cache);
     if (net.hang) return new Promise<Response>(() => {});
     if (!net.online) throw new TypeError('Failed to fetch');
-    const path = new URL(req.url).pathname.replace('/app/', '') || './';
+    const path = new URL(req.url).pathname.replace(new URL(scope).pathname, '') || './';
     const body = net.files[path];
     return body === undefined ? new Response('not found', { status: 404 }) : new Response(body, { status: 200 });
   };
@@ -91,7 +92,7 @@ function runWorker(entries: PrecacheEntry[], net: { online: boolean; files: Reco
   };
   let skipped = 0;
   const self = {
-    location: new URL('https://example.test/app/sw.js'),
+    location: new URL('sw.js', scope),
     addEventListener: (t: string, f: (e: unknown) => void) => (listeners[t] ??= []).push(f),
     skipWaiting: () => void skipped++,
     clients: { claim: async () => {} },
@@ -119,6 +120,7 @@ function runWorker(entries: PrecacheEntry[], net: { online: boolean; files: Reco
       const r = await emit('fetch', { request: { method: 'GET', url, mode } });
       return r && (await r).text();
     },
+    response: (url: string, mode = 'no-cors', method = 'GET') => emit('fetch', { request: { method, url, mode } }),
     message: (data: unknown) =>
       new Promise((resolve) => {
         void emit('message', { data, ports: [{ postMessage: resolve }] });
@@ -217,6 +219,112 @@ describe('service worker', () => {
     expect(await sw.message({ type: 'has', url: 'https://example.test/app/assets/index-old.js' })).toMatchObject({ has: false });
     void sw.message({ type: 'skip-waiting' });
     expect(sw.skipped()).toBe(1);
+  });
+});
+
+describe('named export downloads through the service worker', () => {
+  const cache = 'gridfit-downloads-v1';
+  const prefix = '__gridfit_downloads/';
+  const bytes = new Uint8Array([0, 1, 127, 255]);
+  const disposition = "attachment; filename=board.3mf; filename*=UTF-8''caf%C3%A9-board.3mf";
+  const stored = (created = Date.now()) => new Response(bytes, { headers: {
+    'Content-Type': 'model/3mf', 'Content-Length': String(bytes.length),
+    'Content-Disposition': disposition, 'Cache-Control': 'no-store',
+    'x-gridfit-download-created': String(created),
+  } });
+
+  it.each(['https://example.test/app/', 'https://example.test/tools/gridfit/', 'https://example.test/'])('serves named bytes for a plain navigation under %s', async (scope) => {
+    const sw = runWorker([], { online: false, files: {} }, { scope });
+    const url = new URL(`${prefix}export-id/caf%C3%A9-board.3mf`, scope).href;
+    sw.store.set(cache, new Map([[url, stored()]]));
+    const res = await sw.response(url, 'navigate');
+    expect(res?.status).toBe(200);
+    expect(res?.headers.get('content-disposition')).toBe(disposition);
+    expect(res?.headers.get('content-type')).toBe('model/3mf');
+    expect(res?.headers.get('content-length')).toBe('4');
+    expect(res?.headers.get('cache-control')).toBe('no-store');
+    expect(new Uint8Array(await res!.arrayBuffer())).toEqual(bytes);
+    expect(sw.fetched).toEqual([]);
+  });
+
+  it('answers HEAD with the same named headers and no body', async () => {
+    const sw = runWorker([], { online: false, files: {} });
+    const url = `https://example.test/app/${prefix}id/board.3mf`;
+    sw.store.set(cache, new Map([[url, stored()]]));
+    const res = await sw.response(url, 'no-cors', 'HEAD');
+    expect(res?.status).toBe(200);
+    expect(res?.headers.get('content-disposition')).toBe(disposition);
+    expect(res?.headers.get('content-length')).toBe('4');
+    expect(await res?.text()).toBe('');
+  });
+
+  it('leaves advertised HTTP download URLs to the server even after the worker claims the page', async () => {
+    const sw = runWorker([], { online: false, files: {} });
+    const url = `https://example.test/app/${prefix}id/board.3mf?transport=http`;
+    await sw.activate();
+    expect(await sw.response(url, 'navigate')).toBeUndefined();
+    expect(await sw.response(url, 'no-cors', 'HEAD')).toBeUndefined();
+    expect(await sw.response(url, 'no-cors', 'PUT')).toBeUndefined();
+    expect(await sw.response(url, 'no-cors', 'DELETE')).toBeUndefined();
+    expect(sw.fetched).toEqual([]);
+  });
+
+  it('leaves the exact download directory HEAD capability probe to the server', async () => {
+    const sw = runWorker([], { online: false, files: {} });
+    expect(await sw.response(`https://example.test/app/${prefix}`, 'no-cors', 'HEAD')).toBeUndefined();
+    const missing = await sw.response(`https://example.test/app/${prefix}id/board.3mf`, 'navigate');
+    expect(missing?.status).toBe(404);
+    expect(await missing?.text()).toMatch(/regenerate/i);
+  });
+
+  it('returns regeneration guidance for missing or expired exports, never the cached app page', async () => {
+    const files = { 'index.html': '<html>app</html>' };
+    const net = { online: true, files: { './': files['index.html'] } };
+    const sw = runWorker(precacheEntries(Object.entries(files).map(([path, content]) => ({ path, content }))), net);
+    await sw.install();
+    net.online = false;
+    const missing = `https://example.test/app/${prefix}missing/board.3mf`;
+    const stale = `https://example.test/app/${prefix}stale/board.3mf`;
+    sw.store.set(cache, new Map([[stale, stored(Date.now() - 3_600_001)]]));
+    for (const url of [missing, stale]) {
+      const res = await sw.response(url, 'navigate');
+      expect(res?.status).toBe(404);
+      expect(res?.headers.get('content-type')).toContain('text/plain');
+      expect(await res?.text()).toMatch(/regenerate/i);
+    }
+    const head = await sw.response(missing, 'no-cors', 'HEAD');
+    expect(head?.status).toBe(404);
+    expect(await head?.text()).toBe('');
+    expect(sw.store.get(cache)?.has(stale)).toBe(false);
+  });
+
+  it('retains fresh downloads on activation, expires old files and still cleans old app caches', async () => {
+    const sw = runWorker([], { online: false, files: {} });
+    const fresh = `https://example.test/app/${prefix}fresh/board.3mf`;
+    const stale = `https://example.test/app/${prefix}stale/board.3mf`;
+    const anotherScope = `https://example.test/other/${prefix}stale/board.3mf`;
+    sw.store.set(cache, new Map([[fresh, stored()], [stale, stored(Date.now() - 3_600_001)], [anotherScope, stored(Date.now() - 3_600_001)]]));
+    sw.store.set('gridfit-old-build', new Map());
+    sw.store.set('other-app', new Map());
+    await sw.activate();
+    expect(sw.store.get(cache)?.has(fresh)).toBe(true);
+    expect(sw.store.get(cache)?.has(stale)).toBe(false);
+    expect(sw.store.get(cache)?.has(anotherScope)).toBe(true);
+    expect(sw.store.has('gridfit-old-build')).toBe(false);
+    expect(sw.store.has('other-app')).toBe(true);
+  });
+
+  it('leaves other origins, scopes and POST requests alone', async () => {
+    const sw = runWorker([], { online: false, files: {} });
+    expect(await sw.response(`https://elsewhere.test/app/${prefix}id/board.3mf`, 'navigate')).toBeUndefined();
+    expect(await sw.response(`https://example.test/other/${prefix}id/board.3mf`, 'navigate')).toBeUndefined();
+    expect(await sw.response(`https://example.test/app/${prefix}id/board.3mf`, 'navigate', 'POST')).toBeUndefined();
+  });
+
+  it('confirms download support through the requesting message port', async () => {
+    const sw = runWorker([], { online: false, files: {} });
+    const answer = await Promise.race([sw.message({ type: 'download-support' }), new Promise((resolve) => setTimeout(resolve, 50, null))]);
+    expect(answer).toEqual({ downloads: true });
   });
 });
 

@@ -24,6 +24,8 @@ import { sanitizeMultiboard } from '../lib/geometry/multiboard';
 import type { PrintJob } from '../lib/project';
 import {
   addAttachment,
+  bringAttachmentToFront,
+  sendAttachmentToBack,
   alignAttachments,
   clipVersion,
   copyAttachments,
@@ -47,6 +49,7 @@ import { OutlinesField } from './WallOutlines';
 import { MineGroup, SaveToMine, useMineCount } from './MyAttachments';
 import { HoldsField, useHeldKeys } from './WallHolds';
 import { LazyPart, lazyNamed } from './lazy';
+import { printAttachments } from '../state/printPieces';
 import type { CustomOptions } from '../lib/wall/kinds/custom';
 import './wall.css';
 
@@ -58,7 +61,7 @@ const ProfileField = lazyNamed(() => import('./ProfileEditor'), 'ProfileField');
  * the board, edit the selected one (or line several up), and pick how tightly
  * the clips fit.
  */
-export function WallPanel({ job }: { job: PrintJob }) {
+export function WallPanel({ job, mode = 'all' }: { job: PrintJob; mode?: 'all' | 'catalog' | 'inspector' }) {
   const drawer = useStore((s) => s.drawer);
   const picked = useStore(useShallow((s) => attachmentSelection(s.ui)));
   const setDrawer = useStore((s) => s.setDrawer);
@@ -85,6 +88,7 @@ export function WallPanel({ job }: { job: PrintJob }) {
   const mine = useMineCount(query.trim().toLowerCase());
 
   if (!wall) return <Section title="Attachments">{<p className="muted">The board can't be planned yet: check its size on the board tab.</p>}</Section>;
+  if (mode === 'inspector' && !group.length) return null;
   const native = wall.board.ctx.native;
   // What the selected one's mounts hold (lib/wall/load.ts), and what it's meant to.
   const load = !native && sel && def && placed ? loadCheck(sel, def, def.sanitize(sel.opts), wall.board.ctx, slotsUnder(placed, wall.board)) : null;
@@ -106,15 +110,15 @@ export function WallPanel({ job }: { job: PrintJob }) {
 
   return (
     <>
-      {native && (
+      {mode !== 'inspector' && native && (
         <Section title={`${native.kind === 'opengrid' ? 'openGrid' : 'Multiboard'} attachments`}>
           <p className="field-hint">These parts print with integrated snaps for this board. Choose a hook, bin, shelf or any other part below, then drag it into place. The snap follows this board’s dimensions.</p>
           <button className="wide" onClick={() => addAttachment('fitTest', wall.board, wall.placed)}>Add native snap fit test</button>
           <p className="field-hint">Print the snug, normal and loose tabs first, then choose the fit below. PETG is recommended for the flexible rails. Snap retention and load capacity need a physical test on your board.</p>
         </Section>
       )}
-      {group.length > 1 && <GroupSection ids={group} board={wall.board} placed={wall.placed} />}
-      {sel && def && (
+      {mode !== 'catalog' && group.length > 1 && <GroupSection ids={group} board={wall.board} placed={wall.placed} />}
+      {mode !== 'catalog' && sel && def && (
         <Section
           title={sel.name?.trim() || def.summary(def.sanitize(sel.opts) as never)}
           aside={
@@ -129,6 +133,19 @@ export function WallPanel({ job }: { job: PrintJob }) {
             placeholder={def.summary(def.sanitize(sel.opts) as never)}
             onChange={(name) => updateAttachment(sel.id, { name })}
           />
+          <div className="row2">
+            <LengthInput label="Anchor X" value={placed?.x ?? sel.x} max={wall.board.W} onChange={(x) => updateAttachment(sel.id, { x })} />
+            <LengthInput label="Anchor Y" value={placed?.y ?? sel.y} max={wall.board.H} onChange={(y) => updateAttachment(sel.id, { y })} />
+          </div>
+          <p className="field-hint">Position is measured from the board’s bottom-left corner and snaps to its slots.</p>
+          <Toggle label="Allow footprint overlap" checked={!!sel.allowOverlap}
+            onChange={(allowOverlap) => updateAttachment(sel.id, { allowOverlap })}
+            hint="Allow this front-view footprint to overlap another attachment. Its mounts must still fit the board; this does not create stacked mounting hardware." />
+          <div className="wall-actions">
+            <button onClick={() => bringAttachmentToFront(sel.id)}>Bring to front</button>
+            <button onClick={() => sendAttachmentToBack(sel.id)}>Send to back</button>
+          </div>
+          <p className="field-hint">Drawing order changes the 2D overlay only. Select a covered part in “On this board”.</p>
           <AttachmentContentsField a={sel} />
           {placed && <CommonFields a={sel} def={def} placed={placed} ctx={wall.board.ctx} />}
           <HoldsField a={sel} def={def} />
@@ -165,6 +182,7 @@ export function WallPanel({ job }: { job: PrintJob }) {
             </div>
           )}
           <div className="wall-actions">
+            <button onClick={() => printAttachments([sel.id])} title="Print this attachment and its companion parts, without the board">Print this</button>
             <button title={`A copy beside it (${MOD}+D)`} onClick={() => duplicateAttachments([sel.id], wall.board)}>
               Duplicate
             </button>
@@ -179,6 +197,7 @@ export function WallPanel({ job }: { job: PrintJob }) {
         </Section>
       )}
 
+      {mode !== 'inspector' && <>
       {!list.length && !native && <StartFromTemplate />}
 
       <Section title="Add to the board">
@@ -270,6 +289,7 @@ export function WallPanel({ job }: { job: PrintJob }) {
             : `For this board: ${fmt(o.thickness)} thick, ${o.slotW} × ${o.slotL} mm slots. Clips push straight in and drop onto the slot bottoms; lift and pull firmly to take one off. PETG holds up best. Boards run 4.8 to 5.5 mm thick: measure yours with the fit test’s thickness gauge and set Thickness on the board’s tab to it, so hooks hang snug.`}
         />
       </Section>
+      </>}
     </>
   );
 }
@@ -344,6 +364,7 @@ function GroupSection({ ids, board, placed }: { ids: string[]; board: WallBoard;
         </button>
       )}
       <div className="wall-actions">
+        <button onClick={() => printAttachments(ids)} title="Print the selected attachments and their companion parts, without the board">Print selected</button>
         <button title={`Copies beside them (${MOD}+D)`} onClick={() => duplicateAttachments(ids, board)}>
           Duplicate
         </button>

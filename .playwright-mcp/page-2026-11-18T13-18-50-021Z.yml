@@ -1,0 +1,170 @@
+- generic [ref=e3]:
+  - banner [ref=e4]:
+    - generic [ref=e5]: Gridfit
+    - button "My project" [ref=e13] [cursor=pointer]:
+      - status [ref=e15]: Saved locally
+    - button "Drawer Drawer 1" [ref=e17] [cursor=pointer]:
+      - generic [ref=e18]: Drawer
+      - generic [ref=e19]: Drawer 1
+      - generic [aria-hidden] [ref=e20]: ▾
+    - tablist [ref=e21]:
+      - tab "1 Drawer & baseplate" [selected] [ref=e22] [cursor=pointer]:
+        - generic [ref=e23]: "1"
+        - text: Drawer & baseplate
+      - tab "2 Bins" [ref=e24] [cursor=pointer]:
+        - generic [ref=e25]: "2"
+        - text: Bins
+      - tab "3 Print plates" [ref=e26] [cursor=pointer]:
+        - generic [ref=e27]: "3"
+        - text: Print plates
+    - generic [ref=e28]:
+      - generic "Find what's in your bins (⌘ K or /)" [ref=e29]:
+        - generic [ref=e30]:
+          - combobox "Find what's in your bins, in every drawer" [ref=e34]
+          - generic [aria-hidden] [ref=e35]:
+            - generic [ref=e36]: ⌘
+            - generic [ref=e37]: K
+      - group "History" [ref=e38]:
+        - button "Undo" [disabled] [ref=e39]
+        - button "Redo" [disabled] [ref=e42]
+      - generic [ref=e45]: Building 5
+      - radiogroup [ref=e47]:
+        - radio "mm" [checked] [ref=e48] [cursor=pointer]
+        - radio "in" [ref=e49] [cursor=pointer]
+      - generic "Printer" [ref=e50]: Bambu Lab P2S · 256×256
+      - generic [ref=e51]: 12×8 grid · 6 pieces · 4 plates
+      - button "Keyboard shortcuts" [ref=e52] [cursor=pointer]: "?"
+  - generic [ref=e53]:
+    - complementary [ref=e54]:
+      - search [ref=e55]:
+        - searchbox "Find a setting" [ref=e60]
+        - radiogroup "Settings shown" [ref=e61]:
+          - radio "Basic" [checked] [ref=e62] [cursor=pointer]
+          - radio "All" [ref=e63] [cursor=pointer]
+      - generic [ref=e64]:
+        - heading "Drawer" [level=3] [ref=e66]
+        - generic [ref=e67]:
+          - generic [ref=e69]:
+            - generic [ref=e70]: Print for this drawer
+            - radiogroup "Print for this drawer" [ref=e72]:
+              - radio "Baseplate and bins" [checked] [ref=e73] [cursor=pointer]
+              - radio "Just bins" [ref=e74] [cursor=pointer]
+            - generic [ref=e75]: Already have the baseplate? Pick Just bins to print only bins for it.
+          - generic [ref=e77]:
+            - generic [ref=e78]: Name
+            - textbox "Name" [ref=e81]:
+              - /placeholder: Workbench, top drawer
+              - text: Drawer 1
+          - generic [ref=e82]:
+            - generic [ref=e83]:
+              - generic [ref=e84]: Size from
+              - radiogroup "Size from" [ref=e86]:
+                - radio "Drawer size" [checked] [ref=e87] [cursor=pointer]
+                - radio "Grid units" [ref=e88] [cursor=pointer]
+            - generic [ref=e89]:
+              - generic [ref=e90]:
+                - generic [ref=e91]: Inside width
+                - generic [ref=e93]:
+                  - textbox "Inside width" [ref=e94]: "510.5"
+                  - generic [ref=e95]: mm
+              - generic [ref=e96]:
+                - generic [ref=e97]: Inside depth
+                - generic [ref=e99]:
+                  - textbox "Inside depth" [ref=e100]: "376.5"
+                  - generic [ref=e101]: mm
+            - generic [ref=e102]:
+              - text: "Measure wall to wall at the floor, in mm (or 20 1/8 in). Drawers are rarely square:"
+              - button "+ width" [ref=e103] [cursor=pointer]
+              - button "+ depth" [ref=e104] [cursor=pointer]
+              - text: measured elsewhere, and the smallest is used.
+          - generic [ref=e106]:
+            - generic [ref=e107]: Inside height (optional)
+            - generic [ref=e109]:
+              - textbox "Inside height (optional)" [ref=e110]:
+                - /placeholder: e.g. 3 1/2
+              - generic [ref=e111]: mm
+            - generic [ref=e112]: Floor to the underside of whatever is above the drawer. Used to warn about bins that are too tall.
+          - generic [ref=e113]:
+            - generic [ref=e114]: 12 × 8 grid
+            - generic [ref=e115]:
+              - term [ref=e116]: Baseplate
+              - definition [ref=e117]: 510 mm × 376 mm
+              - term [ref=e118]: Solid margin
+              - definition [ref=e119]: L 3 mm · R 3 mm · F 20 mm · B 20 mm
+              - term [ref=e120]: Height
+              - definition [ref=e121]: 4.6 mm
+      - generic [ref=e122]:
+        - heading "Grid" [level=3] [ref=e124]
+        - generic [ref=e125]:
+          - generic [ref=e127]:
+            - generic [ref=e128]: Leftover space
+            - radiogroup "Leftover space" [ref=e130]:
+              - radio "Solid" [checked] [ref=e131] [cursor=pointer]
+              - radio "Half cells" [ref=e132] [cursor=pointer]
+              - radio "Partial cells" [ref=e133] [cursor=pointer]
+              - radio "Spacer strips" [ref=e134] [cursor=pointer]
+            - generic [ref=e135]: Partial cells use the gap for bins with narrower feet, or stretch a bin over it (Bins tab). Push the grid to one side to get one wide row instead of two thin ones.
+          - group [ref=e136]:
+            - generic "▸ Blocked cells none" [ref=e137] [cursor=pointer]:
+              - generic [ref=e138]: ▸ Blocked cells
+              - generic [ref=e139]: none
+          - generic [ref=e140]:
+            - text: More in
+            - button "All settings" [ref=e141] [cursor=pointer]
+            - text: ": Grid position, Fit clearance and Half grid (21 mm)."
+      - generic [ref=e142]:
+        - heading "Drawer, case or wall" [level=3] [ref=e144]
+        - generic [ref=e146]:
+          - generic [ref=e147]: The grid goes in
+          - radiogroup "The grid goes in" [ref=e149]:
+            - radio "A drawer" [checked] [ref=e150] [cursor=pointer]
+            - radio "Carry case" [ref=e151] [cursor=pointer]
+            - radio "On a wall" [ref=e152] [cursor=pointer]
+          - generic [ref=e153]: Leftover space → Spacer strips prints the margins as separate strips that wedge in beside the grid.
+      - generic [ref=e154]:
+        - heading "Baseplate" [level=3] [ref=e156]
+        - generic [ref=e157]:
+          - generic [ref=e159]:
+            - generic [ref=e160]: Style
+            - radiogroup "Style" [ref=e162]:
+              - radio "Frame" [checked] [ref=e163] [cursor=pointer]
+              - radio "Weighted" [ref=e164] [cursor=pointer]
+              - radio "Skeleton" [ref=e165] [cursor=pointer]
+              - radio "Solid" [ref=e166] [cursor=pointer]
+            - generic [ref=e167]: "Open bottom: least filament. Magnets or screws add a floor."
+          - generic [ref=e169]:
+            - generic [ref=e170] [cursor=pointer]:
+              - checkbox "Magnet pockets" [ref=e171]
+              - generic [ref=e173]: Magnet pockets
+            - generic [ref=e174]: 4 pockets per cell so magnet bins snap in (none in partial edge cells).
+          - generic [ref=e176]:
+            - generic [ref=e177] [cursor=pointer]:
+              - checkbox "Screw holes" [ref=e178]
+              - generic [ref=e180]: Screw holes
+            - generic [ref=e181]: Countersunk holes to screw the plate down.
+          - generic [ref=e183]:
+            - generic [ref=e184]: Connectors
+            - combobox "Connectors" [ref=e186] [cursor=pointer]:
+              - generic [ref=e187]: None
+            - generic [ref=e190]: "Lock the split pieces together: bowtie keys, filament pins, puzzle tabs or M3 screws."
+          - text: ▸
+          - generic [ref=e191]:
+            - text: More in
+            - button "All settings" [ref=e192] [cursor=pointer]
+            - text: ": Piece numbers, Extra solid floor, Non-slip pads and Edges and fit."
+    - main [ref=e193]:
+      - generic [ref=e194]:
+        - button "Spread pieces" [ref=e198] [cursor=pointer]
+        - generic:
+          - generic: Drag to orbit (all the way under) · right-drag to pan · scroll to zoom · C section · M measure · X x-ray
+          - generic [ref=e200]:
+            - toolbar "3D tools" [ref=e201]:
+              - button "Section" [ref=e202] [cursor=pointer]
+              - button "Measure" [ref=e207] [cursor=pointer]
+              - button "X-ray" [ref=e212] [cursor=pointer]
+            - group "View" [ref=e218]:
+              - button "Iso" [ref=e219] [cursor=pointer]
+              - button "Top" [ref=e220] [cursor=pointer]
+              - button "Front" [ref=e221] [cursor=pointer]
+              - button "Side" [ref=e222] [cursor=pointer]
+              - button "Under" [ref=e223] [cursor=pointer]

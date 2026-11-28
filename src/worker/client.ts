@@ -5,6 +5,7 @@ import type { StepAssembly } from '../lib/export/step';
 import type { MeshPrintStats } from '../lib/estimate';
 import type { WorkerRequest, WorkerResponse } from './protocol';
 import { hasImported, importedMesh, optsMeshHash, subscribeImported } from '../lib/imported/registry';
+import { prepareDownload } from '../state/downloads';
 
 /** The imported mesh a spec needs, by hash: an imported bin's, or an imported model's on a board (lib/wall/kinds/model.ts). */
 const meshOf = (s: MeshSpec | undefined): string | undefined =>
@@ -24,7 +25,10 @@ type Body = WorkerRequest extends infer R ? (R extends WorkerRequest ? Omit<R, '
  * always works on what the screen currently needs (stale requests are dropped).
  */
 class GeometryClient {
-  private worker = new Worker(new URL('./geometry.worker.ts', import.meta.url), { type: 'module' });
+  private worker: Worker;
+  /** Fatal worker failures pause background work until an explicit export retries it. */
+  private failure: Error | null = null;
+  private recovering = false;
   private nextId = 1;
   private pending = new Map<number, Pending>();
   private meshes = new Map<string, MeshData>();
@@ -54,18 +58,7 @@ class GeometryClient {
   readonly firstView = new Promise<void>((resolve) => (this.shownFirst = resolve));
 
   constructor() {
-    this.worker.onmessage = (e: MessageEvent<WorkerResponse>) => {
-      const msg = e.data;
-      const p = this.pending.get(msg.id);
-      if (!p) return;
-      if (msg.type === 'progress') {
-        p.onProgress?.(msg.done, msg.total);
-        return;
-      }
-      this.pending.delete(msg.id);
-      if (msg.type === 'error') p.reject(new Error(msg.message));
-      else p.resolve(msg);
-    };
+    this.worker = this.createWorker();
     // A mesh that failed for want of its imported mesh builds again once that's in (from this browser's storage, or a file).
     subscribeImported(() => {
       let back = false;
@@ -77,6 +70,47 @@ class GeometryClient {
         }
       if (back) void this.pump();
     });
+  }
+
+  private createWorker(): Worker {
+    const worker = new Worker(new URL('./geometry.worker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = (e: MessageEvent<WorkerResponse>) => {
+      if (worker !== this.worker) return;
+      const msg = e.data;
+      const p = this.pending.get(msg.id);
+      if (!p) return;
+      if (msg.type === 'progress') {
+        p.onProgress?.(msg.done, msg.total);
+        return;
+      }
+      this.pending.delete(msg.id);
+      if (msg.type === 'error') p.reject(new Error(msg.message));
+      else p.resolve(msg);
+      if (this.recovering) {
+        this.recovering = false;
+        this.emit();
+        void this.pump();
+      }
+    };
+    worker.onerror = (event) => {
+      event.preventDefault();
+      this.failWorker(worker, event.message);
+    };
+    worker.onmessageerror = () => this.failWorker(worker, 'A worker response could not be read.');
+    return worker;
+  }
+
+  private failWorker(worker: Worker, detail: string) {
+    if (worker !== this.worker || this.failure) return;
+    const error = new Error(`The geometry worker stopped unexpectedly${detail ? `: ${detail}` : '.'} Try the export again to restart it.`);
+    this.failure = error;
+    worker.terminate();
+    this.sent.clear();
+    const pending = [...this.pending.values()];
+    this.pending.clear();
+    for (const p of pending) p.reject(error);
+    this.markFirstView();
+    this.emit();
   }
 
   /** Imported meshes the worker has (imported/registry.ts), by hash. */
@@ -102,11 +136,23 @@ class GeometryClient {
   }
 
   private call(body: Body, onProgress?: Pending['onProgress']): Promise<WorkerResponse> {
-    this.sendImported(body);
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject, onProgress });
-      this.worker.postMessage({ ...body, id } as WorkerRequest);
+      try {
+        if (this.failure) {
+          // Rendering and estimate effects may run repeatedly; only a deliberate export may restart a crashed worker.
+          if (!body.type.startsWith('export-')) return reject(this.failure);
+          this.worker = this.createWorker();
+          this.failure = null;
+          this.recovering = true;
+        }
+        this.sendImported(body);
+        this.pending.set(id, { resolve, reject, onProgress });
+        this.worker.postMessage({ ...body, id } as WorkerRequest);
+      } catch (error) {
+        this.pending.delete(id);
+        reject(error);
+      }
     });
   }
 
@@ -148,7 +194,7 @@ class GeometryClient {
   }
 
   error(key: string) {
-    return this.errors.get(key);
+    return this.errors.get(key) ?? this.failure?.message;
   }
 
   /** Declare which meshes the screen needs right now. */
@@ -158,17 +204,19 @@ class GeometryClient {
   }
 
   get queueLength() {
+    if (this.failure) return 0;
     return this.wanted.filter((s) => !this.meshes.has(s.key) && !this.errors.has(s.key)).length + (this.busy ? 1 : 0);
   }
 
   private async pump() {
-    if (this.busy) return;
+    if (this.busy || this.failure) return;
     const next = this.wanted.find((s) => !this.meshes.has(s.key) && !this.errors.has(s.key));
     if (!next) {
       this.markFirstView();
       return;
     }
     this.busy = true;
+    const worker = this.worker;
     this.emit();
     try {
       const res = await this.call({ type: 'mesh', spec: next });
@@ -177,9 +225,11 @@ class GeometryClient {
         if (res.volume !== undefined) this.vols.set(next.key, res.volume);
       }
     } catch (e) {
-      this.errors.set(next.key, (e as Error).message);
-      const hash = meshOf(next);
-      if (hash && !hasImported(hash)) this.waiting.set(next.key, hash);
+      if (worker === this.worker && !this.failure) {
+        this.errors.set(next.key, (e as Error).message);
+        const hash = meshOf(next);
+        if (hash && !hasImported(hash)) this.waiting.set(next.key, hash);
+      }
     }
     // Keep the main-thread copy bounded too.
     if (this.meshes.size > 400) {
@@ -244,7 +294,7 @@ class GeometryClient {
 
   /** True when a mesh can't be measured (its geometry failed). */
   volumeFailed(key: string) {
-    return this.volsFailed.has(key) || this.errors.has(key);
+    return !!this.failure || this.volsFailed.has(key) || this.errors.has(key);
   }
 
   /** Measure the meshes not measured yet (building them as needed). Listeners hear when it's done. */
@@ -278,7 +328,7 @@ class GeometryClient {
   }
 
   printStatsFailed(key: string) {
-    return this.statsFailed.has(key) || this.errors.has(key);
+    return !!this.failure || this.statsFailed.has(key) || this.errors.has(key);
   }
 
   /** Slice the meshes not sliced yet (building them as needed). Listeners hear when it's done. */
@@ -310,13 +360,5 @@ class GeometryClient {
 export const geometry = new GeometryClient();
 
 export function downloadBytes(bytes: Uint8Array, filename: string, type = 'application/octet-stream') {
-  const blob = new Blob([bytes as BlobPart], { type });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  prepareDownload(bytes, filename, type);
 }

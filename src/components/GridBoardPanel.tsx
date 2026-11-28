@@ -38,11 +38,25 @@ function BoardHead({
 }) {
   const active = useStore((s) => s.drawers.find((d) => d.id === s.activeDrawerId));
   const renameDrawer = useStore((s) => s.renameDrawer);
+  const have = useStore((s) => !!s.drawer.haveBaseplate);
+  const setHaveBaseplate = useStore((s) => s.setHaveBaseplate);
   const { fmt } = useUnits();
   const info = job.drawers[0]?.enclosure?.info.grid;
   const squares = (v: number) => Math.max(1, Math.min(80, Math.round(v)));
   return (
     <>
+      <Segmented
+        label="Print for this board"
+        value={have ? 'attachments' : 'all'}
+        options={[
+          { value: 'all', label: 'Board and attachments' },
+          { value: 'attachments', label: 'Just bins & attachments', title: 'Print bins and attachments for an existing board, without board tiles or connectors' },
+        ]}
+        onChange={(v) => setHaveBaseplate(v === 'attachments')}
+        hint={have
+          ? 'Only the bins and attachments print, with their native snaps and companion parts. The board settings still determine their fit.'
+          : 'Have a board already? Choose Just bins & attachments to print only what hangs on it.'}
+      />
       {active && <TextInput label="Name" value={active.name} onChange={(name) => renameDrawer(active.id, name)} placeholder="Desk wall" />}
       <div className="row2">
         <NumberInput label="Squares across" value={cols} min={1} max={80} step={1} suffix="" digits={0} onChange={(v) => set({ cols: squares(v) })} />
@@ -51,14 +65,14 @@ function BoardHead({
       <div className="field-hint">
         {fmt(cols * pitch)} × {fmt(rows * pitch)}: {pitch} mm squares. The board splits between squares into tiles that fit the bed.
       </div>
-      <Toggle
+      {!have && <Toggle
         label="Print a 2 × 2 test tile"
         checked={test}
         onChange={(t) => set({ test: t })}
         hint={
           test ? 'Just one small tile, with everything the board has: try it, then turn this off for the whole board.' : 'Check the fit with your snaps first.'
         }
-      />
+      />}
       <div className="summary">
         <div className="summary-big">
           {info?.tileCols ?? 0} × {info?.tileRows ?? 0} <small>tiles</small>

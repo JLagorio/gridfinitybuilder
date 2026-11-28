@@ -82,6 +82,8 @@ export interface SkadisOptions {
   covers: boolean;
   /** 'tiles': the board is built from tiles added one by one (`tiles`); unset, it fills the space (`width` × `height`). */
   layout?: 'tiles';
+  /** Adjoining tiles complete every slot on their shared edges. Older saved boards can omit this option. */
+  continuous?: boolean;
   /** Built from tiles: where they are on the grid. */
   tiles: SkadisCell[];
   /** Built from tiles: their size, mm (a hexagon's, corner to corner; a rectangle's width; 0: the largest the bed takes), and a rectangle's height (0: as wide, or the largest). */
@@ -130,7 +132,7 @@ export const DEFAULT_SKADIS: SkadisOptions = {
 };
 
 /** A new board: one tile, to add more to. */
-export const NEW_SKADIS: SkadisOptions = { ...DEFAULT_SKADIS, layout: 'tiles' };
+export const NEW_SKADIS: SkadisOptions = { ...DEFAULT_SKADIS, layout: 'tiles', continuous: true };
 
 const r1 = (v: number) => Math.round(v * 10) / 10;
 const num = (v: unknown, lo: number, hi: number, dflt: number) => {
@@ -186,6 +188,7 @@ export function sanitizeSkadis(raw: unknown): SkadisOptions {
     deskThickness: num(r.deskThickness, 10, 80, d.deskThickness),
     covers: r.covers === undefined ? d.covers : !!r.covers,
     ...(r.layout === 'tiles' ? { layout: 'tiles' as const } : {}),
+    ...(r.continuous === true ? { continuous: true } : {}),
     tiles: cleanCells(r.tiles),
     tileSize: size(r.tileSize),
     tileHeight: size(r.tileHeight),

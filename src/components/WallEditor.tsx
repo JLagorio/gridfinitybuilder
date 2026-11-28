@@ -35,6 +35,9 @@ import { asDrawer, type PrintJob } from '../lib/project';
 import { markText, markTitle, partMarks } from '../lib/printedBoards';
 import { useHeldKeys } from './WallHolds';
 import './wall.css';
+import { useBoardViewport } from './useBoardViewport';
+import { BoardViewportToolbar } from './BoardViewportToolbar';
+import { boardPointerDelta } from './boardViewportMath';
 
 /** A resize in progress: which edge, where it started, the options that size the part, and its left and top edges (they stay put). */
 interface Resize {
@@ -48,14 +51,13 @@ interface Resize {
 }
 
 /**
- * Parts being dragged: the one pressed (`held`) and the rest of the selection with it, where the press was (board
- * mm and screen px), and where they're shown once the pointer has moved past a tap. A press with Shift or Ctrl on a
+ * Parts being dragged: the one pressed (`held`) and the rest of the selection with it, where the press was (screen
+ * px, converted using the current SVG transform), and where they're shown once the pointer has moved past a tap. A press with Shift or Ctrl on a
  * selected part that doesn't move takes it out of the selection (`toggle`); a plain one picks just it.
  */
 interface Drag {
   held: string;
   ids: string[];
-  start: Vec2;
   screen: Vec2;
   slop: number;
   moves: Move[] | null;
@@ -65,6 +67,8 @@ interface Drag {
 
 /** A box being dragged out over the board to select what it touches, added to `base` (Shift or Ctrl). */
 interface Marquee {
+  tile: string | null;
+  moved: boolean;
   start: Vec2;
   now: Vec2;
   screen: Vec2;
@@ -90,9 +94,16 @@ const labelSize = (text: string, w: number, h: number) => Math.max(4, Math.min(1
  * With a finger: tap a part to select it (a press just beside a thin one takes it), drag it to move it, hold it still
  * to add it to the selection (or take it out), or turn on Select several in the bar above the board, which also
  * has the keyboard's Duplicate, Copy, Paste and Delete. The resize handles take a press a fingertip wide. A second
- * finger calls a drag off, and pinches zoom the page.
+ * finger calls a drag off and pinches zoom the board.
  */
-export function WallEditor({ board, placed, job }: { board: WallBoard; placed: WallPlacement[]; job?: PrintJob }) {
+export function WallEditor({ board, placed, job, selectedTile, onSelectTile }: {
+  board: WallBoard; placed: WallPlacement[]; job?: PrintJob;
+  selectedTile?: string | null; onSelectTile?: (id: string | null) => void;
+}) {
+  const [localTile, setLocalTile] = useState<string | null>(null);
+  const tile = onSelectTile ? selectedTile ?? null : localTile;
+  const selectTile = (id: string | null) => { setLocalTile(id); onSelectTile?.(id); };
+  const tileId = (i: number) => String(job?.drawers[0]?.plan.pieces[i]?.id ?? i);
   const svg = useRef<SVGSVGElement>(null);
   const keys = useMemo(() => slotKeys(board.slots), [board.slots]);
   // Every selected part on this board, primary first.
@@ -123,7 +134,8 @@ export function WallEditor({ board, placed, job }: { board: WallBoard; placed: W
   // Board y is up; the screen's is down.
   const sy = (y: number) => H - y;
   // Board mm in a screen pixel, for finger-sized targets.
-  const mmPerPx = useMmPerPx(svg, [W, H]);
+  const viewport = useBoardViewport(svg, { x: -M, y: -M, w: W + 2 * M, h: H + 2 * M }, () => onCancel());
+  const mmPerPx = useMmPerPx(svg, [W, H, viewport.viewBox]);
 
   /** A pointer event in board millimetres. */
   const toBoard = (e: { clientX: number; clientY: number }): Vec2 => {
@@ -174,6 +186,7 @@ export function WallEditor({ board, placed, job }: { board: WallBoard; placed: W
   const onDown = (e: ReactPointerEvent, p: WallPlacement) => {
     e.stopPropagation();
     if (second(e) || e.button !== 0 || !e.isPrimary) return;
+    selectTile(null);
     const additive = e.shiftKey || e.ctrlKey || e.metaKey || multi;
     const had = sel.includes(p.id);
     // Grabbing a selected part drags the whole selection; Shift or Ctrl adds one to it.
@@ -181,7 +194,7 @@ export function WallEditor({ board, placed, job }: { board: WallBoard; placed: W
     if (!had) selectAttachments(ids, p.id);
     svg.current?.setPointerCapture?.(e.pointerId);
     finger.current = e.pointerId;
-    setDrag({ held: p.id, ids, start: toBoard(e), screen: [e.clientX, e.clientY], slop: tapSlop(isTouch(e)), moves: null, additive, toggle: additive && had });
+    setDrag({ held: p.id, ids, screen: [e.clientX, e.clientY], slop: tapSlop(isTouch(e)), moves: null, additive, toggle: additive && had });
     // A finger held still adds the part to the selection it came down on (or takes it out), and does nothing more.
     if (isTouch(e) && !additive) {
       const before = sel;
@@ -202,6 +215,8 @@ export function WallEditor({ board, placed, job }: { board: WallBoard; placed: W
     svg.current?.setPointerCapture?.(e.pointerId);
     finger.current = e.pointerId;
     setMarquee({
+      tile: (e.target as Element).closest('[data-tile-id]')?.getAttribute('data-tile-id') ?? null,
+      moved: false,
       start: at,
       now: at,
       screen: [e.clientX, e.clientY],
@@ -230,7 +245,7 @@ export function WallEditor({ board, placed, job }: { board: WallBoard; placed: W
     const now = toBoard(e);
     hover.current = now;
     if (marquee) {
-      setMarquee({ ...marquee, now });
+      setMarquee({ ...marquee, now, moved: marquee.moved || Math.hypot(e.clientX - marquee.screen[0], e.clientY - marquee.screen[1]) > marquee.slop });
       return;
     }
     if (resize) {
@@ -249,8 +264,9 @@ export function WallEditor({ board, placed, job }: { board: WallBoard; placed: W
     if (!drag.moves && Math.hypot(e.clientX - drag.screen[0], e.clientY - drag.screen[1]) <= drag.slop) return;
     const h = placed.find((q) => q.id === drag.held);
     if (!h) return;
-    const x = h.x + now[0] - drag.start[0];
-    const y = h.y + now[1] - drag.start[1];
+    const delta = boardPointerDelta(drag.screen, [e.clientX, e.clientY], ([clientX, clientY]) => toBoard({ clientX, clientY }));
+    const x = h.x + delta[0];
+    const y = h.y + delta[1];
     const parts = placed.filter((q) => drag.ids.includes(q.id));
     let moves: Move[] | null;
     if (parts.length > 1) moves = dragGroup(board, keys, parts, h.id, x, y);
@@ -266,10 +282,15 @@ export function WallEditor({ board, placed, job }: { board: WallBoard; placed: W
     // A long press did all it does.
     if (hold.stop()) return;
     if (marquee) {
-      const click = Math.hypot(e.clientX - marquee.screen[0], e.clientY - marquee.screen[1]) <= marquee.slop;
+      const click = !marquee.moved && Math.hypot(e.clientX - marquee.screen[0], e.clientY - marquee.screen[1]) <= marquee.slop;
       // A plain click on the empty board clears the selection.
-      if (!click) selectAttachments([...marquee.base, ...marqueeHits], sel[0] && marquee.base.includes(sel[0]) ? sel[0] : undefined);
-      else if (!marquee.base.length) selectAttachment(null);
+      if (!click) {
+        selectTile(null);
+        selectAttachments([...marquee.base, ...marqueeHits], sel[0] && marquee.base.includes(sel[0]) ? sel[0] : undefined);
+      } else if (!marquee.base.length) {
+        selectAttachment(null);
+        selectTile(marquee.tile);
+      }
       setMarquee(null);
       return;
     }
@@ -311,6 +332,7 @@ export function WallEditor({ board, placed, job }: { board: WallBoard; placed: W
         e.preventDefault();
         return;
       }
+      if (e.key === 'Escape' && tile) selectTile(null);
       if (!sel.length || isMod(e)) return;
       if (e.key === 'Escape') {
         selectAttachment(null);
@@ -408,11 +430,21 @@ export function WallEditor({ board, placed, job }: { board: WallBoard; placed: W
   /** Guide labels: about 11 px. */
   const gs = Math.max(5, Math.min(14, Math.max(W, H) / 55));
 
+  const selectedOutline = board.outlines.find((_, i) => tileId(i) === tile);
+  const selectionPoints = selectedOutline?.map(([x, y]) => [x, sy(y)])
+    ?? placed.filter((p) => sel.includes(p.id)).flatMap((p) => [[p.x0, sy(p.y1)], [p.x1, sy(p.y0)]]);
+  const selection = selectionPoints.length ? {
+    x: Math.min(...selectionPoints.map((p) => p[0])), y: Math.min(...selectionPoints.map((p) => p[1])),
+    w: Math.max(...selectionPoints.map((p) => p[0])) - Math.min(...selectionPoints.map((p) => p[0])),
+    h: Math.max(...selectionPoints.map((p) => p[1])) - Math.min(...selectionPoints.map((p) => p[1])),
+  } : null;
+
   // Selected parts that don't fit where they are, and could.
   const misfits = placed.filter((p) => sel.includes(p.id) && !p.ok && p.fit);
 
   return (
     <div className="wall-editor">
+      <BoardViewportToolbar viewport={viewport} selection={selection} />
       {coarse && (
         <div className="we-touch-bar">
           <TouchToggle
@@ -439,18 +471,20 @@ export function WallEditor({ board, placed, job }: { board: WallBoard; placed: W
       )}
       <svg
         ref={svg}
-        viewBox={`${-M} ${-M} ${W + 2 * M} ${H + 2 * M}`}
+        {...viewport.svgProps}
+        data-testid="wall-editor-svg"
+        viewBox={viewport.viewBox}
         preserveAspectRatio="xMidYMid meet"
         onPointerMove={onMove}
         onPointerUp={onUp}
         onPointerCancel={onCancel}
         onPointerDown={onBoardDown}
-        onPointerLeave={() => (hover.current = null)}
+        onPointerLeave={() => { viewport.svgProps.onPointerLeave(); hover.current = null; }}
         role="application"
         aria-label="Board: click an attachment to select it (Shift or Ctrl-click for several, or drag a box round them), drag to move the selection, drag its right or bottom edge to resize it"
       >
         {board.outlines.map((o, i) => (
-          <polygon key={i} className="we-tile" points={o.map(([x, y]) => `${x},${sy(y)}`).join(' ')} />
+          <polygon key={i} data-tile-id={tileId(i)} className={`we-tile${tile === tileId(i) ? ' selected' : ''}`} points={o.map(([x, y]) => `${x},${sy(y)}`).join(' ')} />
         ))}
         <path className="we-slots" d={slotPath} />
         {views.map(({ raw, p, bad, size }) => {
@@ -459,7 +493,7 @@ export function WallEditor({ board, placed, job }: { board: WallBoard; placed: W
           const h = p.y1 - p.y0;
           const handles = single?.id === p.id && !drag && !marquee;
           return (
-            <g key={p.id} className={`we-att${isSel ? ' selected' : ''}${bad ? ' bad' : ''}`} onPointerDown={(e) => onDown(e, raw)}>
+            <g key={p.id} data-attachment-id={p.id} className={`we-att${isSel ? ' selected' : ''}${bad ? ' bad' : ''}`} onPointerDown={(e) => onDown(e, raw)}>
               <rect className="we-body" x={p.x0} y={sy(p.y1)} width={w} height={h} rx={2} />
               {p.mounts.map((m, i) => (
                 <circle key={i} className={`we-mount ${m.kind}`} cx={m.x} cy={sy(m.y)} r={m.kind === 'stud' ? 2 : 2.6} />

@@ -116,16 +116,10 @@ async function meshFor(spec: MeshSpec): Promise<MeshData> {
 async function ensureJobMeshes(id: number, job: PrintJob) {
   const needed = new Set<string>();
   for (const pl of job.plates) for (const p of pl.placements) needed.add(job.parts[p.key].meshKey);
-  let done = 0;
-  for (const key of needed) {
-    await meshFor(job.meshes[key]);
-    done++;
-    post({ id, type: 'progress', done, total: needed.size });
-  }
-  return (key: string) => getCached(key) ?? cache.get(key)!;
+  return ensureMeshes(id, [...needed].map((key) => job.meshes[key]));
 }
 
-/** Build the meshes an assembled-drawer export needs (more than the cache may hold). */
+/** Build and retain every mesh of an export, even when it exceeds the preview cache. */
 async function ensureMeshes(id: number, specs: MeshSpec[]) {
   // Keep every mesh of this export, even past the cache size.
   const held = new Map<string, MeshData>();

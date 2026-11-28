@@ -1,5 +1,5 @@
 import { useMemo, useSyncExternalStore } from 'react';
-import { allDrawers, printDrawers, selectedIds, type Store } from '../state/store';
+import { allDrawers, printDrawers, selectedPrintIds, type Store } from '../state/store';
 import { asDrawer, planPrint, withPrinted, type PlanPrintOptions, type PrintJob } from '../lib/project';
 import { slicedSeconds } from '../lib/layout/fleet';
 import { hasPrints } from '../lib/printed';
@@ -19,8 +19,8 @@ export function usePrintJob(state: Store, job: PrintJob): PrintJob {
   const several = !!state.setup.printers?.length;
   // Sliced parts share out more exactly than their size says: plan again as their slice data comes in.
   const sliced = useSyncExternalStore(subscribe, () => (several ? geometry.slicedCount : 0));
-  // Printing the selected bins: the job follows the selection.
-  const selection = state.printScope === 'selected' ? selectedIds(state.ui).join() : '';
+  // Printing selected bins or board attachments: the job follows either selection.
+  const selection = state.printScope === 'selected' ? selectedPrintIds(state).join() : '';
   return useMemo(
     () => {
       const docs = printDrawers(state);

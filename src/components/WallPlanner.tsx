@@ -171,7 +171,7 @@ export function WallPlanner({ drawerScene }: { drawerScene: DrawerScene }) {
   // (Shift: 100 mm), Escape lets go. The drawer's editors behind the planner never see these.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e.target) || document.querySelector('.modal-backdrop')) return;
+      if (isTyping(e.target) || document.querySelector('.modal-backdrop, [aria-modal="true"]')) return;
       const arrows: Record<string, Vec2> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
       const del = e.key === 'Delete' || e.key === 'Backspace';
       if (del || arrows[e.key] || (isMod(e) && 'acvxd'.includes(keyLetter(e)))) e.stopPropagation();

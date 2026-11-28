@@ -11,6 +11,7 @@ export function ShortcutsHelp() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!open && document.querySelector('[aria-modal="true"]')) return;
       if (e.key === 'Escape' && open) {
         setOpen(false);
         e.preventDefault();

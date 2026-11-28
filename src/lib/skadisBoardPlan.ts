@@ -87,7 +87,8 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
   const pieceAt: Record<number, Vec3> = {};
   plan.tiles.forEach((t, i) => {
     const b = bounds[i];
-    pieceAt[t.id] = [r1(t.x0 + b.x0), r1(t.y0 + b.y0), o.standoff === 'posts' ? 0 : back];
+    const roundPosition = o.continuous ? (v: number) => Math.round(v * 1000) / 1000 : r1;
+    pieceAt[t.id] = [roundPosition(t.x0 + b.x0), roundPosition(t.y0 + b.y0), o.standoff === 'posts' ? 0 : back];
   });
   const parts: EnclosurePartPlan[] = [];
   const views: EnclosurePlan['views'] = [];
@@ -229,7 +230,7 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
   const steps: string[] = [];
   if (pieces.length) {
     steps.push(
-      `Skådis board: ${pieces.length} ${what}${pieces.length === 1 ? '' : 's'}, ${hex && plan.grid ? 'all alike: any goes in any place on this map' : 'numbered on the back as on this map'}.`,
+      `Skådis board: ${pieces.length} ${what}${pieces.length === 1 ? '' : 's'}, ${hex && plan.grid && !o.continuous ? 'all alike: any goes in any place on this map' : 'numbered on the back as on this map'}.`,
     );
     if (!hex && pieces.length > 1) {
       if (tabs) steps.push('Lay the tiles face down in order and slide the dovetail tabs into their sockets, a row at a time.');
@@ -247,13 +248,17 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
     }
     if (hex && o.standoff === 'posts')
       steps.push(
-        plan.grid
+        o.continuous
+          ? 'Screw holes and support posts sit at exposed corners or between inserts, clear of the continuous grid.'
+          : plan.grid
           ? 'The posts in the side corners rest on the wall; the screws go through the top and bottom ones.'
           : 'The posts in the top and bottom corners rest on the wall; the screws go through the left and right ones.',
       );
     if (hex && plan.grid && pieces.length > 1)
       steps.push(
-        plates.length
+        o.continuous
+          ? 'Assemble the numbered hexagons edge-to-edge in their mapped positions. Shared openings complete the insert grid across X and Y. Adding neighbors can change existing pieces: reprint any marked as changed.'
+          : plates.length
           ? `Press the ${plates.length === 1 ? 'joint plate' : `${plates.length} joint plates`} into the pockets across the gaps between hexagons side by side (pins down, a drop of glue in each): they hold them in line, so a part can span two.`
           : `Hang the hexagons ${o.hexGap} mm apart and in line, as on the map: their slots are on one lattice, so a part can span two side by side.`,
       );

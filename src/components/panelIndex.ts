@@ -359,8 +359,8 @@ export const PRINT_INDEX: FindEntry[] = [
   {
     id: 'print-drawers',
     title: 'What to print',
-    when: 'with several drawers, or bins selected on the Bins tab',
-    words: ['drawers', 'all drawers', 'this drawer', 'choose', 'which', 'selected bins', 'just these', 'only selected', 'these bins', 'some bins'],
+    when: 'with several drawers, or bins or attachments selected',
+    words: ['drawers', 'all drawers', 'this drawer', 'choose', 'which', 'selected bins', 'selected attachments', 'just these', 'only selected', 'these bins', 'some bins'],
   },
   {
     id: 'printers',
@@ -416,8 +416,8 @@ export const PRINT_INDEX: FindEntry[] = [
     children: [
       {
         id: 'export-what',
-        title: 'Baseplate and bins',
-        words: ['include', 'baseplate', 'bins', 'leave out', 'just bins', 'bins only', 'already have', 'skip baseplate', 'not printed', 'nothing to print'],
+        title: 'Boards, baseplates, bins and attachments',
+        words: ['include', 'baseplate', 'bins', 'board', 'attachments', 'standalone', 'leave out', 'just bins', 'bins only', 'attachments only', 'already have', 'skip baseplate', 'skip board', 'not printed', 'nothing to print'],
       },
       {
         id: 'export-files',

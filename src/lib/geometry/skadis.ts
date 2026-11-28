@@ -18,12 +18,10 @@
  * so on every pattern a part whose anchor is on a slot finds all its slots.
  *
  * Rectangle boards are split into tiles that fit the bed, as the MOSS 3D
- * Skadis generator does: an upright seam takes the place of one column of
- * slots, so it has 17.5 mm of plastic on each side, and a level seam runs
- * through a row of slots, so each slot it cuts is whole again once the tiles
- * are together. On a square grid seams run along the empty columns and rows
- * between the slots and cost none; on a dense board a level seam takes the
- * place of a row of slots too (between two rows there would be 2.5 mm). Tiles
+ * Skadis generator does. With a continuous grid, adjoining tiles each cut
+ * their share of a slot on the seam. The older layout drops the slots on
+ * upright seams and, for dense boards, on level seams too. On a square grid
+ * the seams run along the empty columns and rows between the slots. Tiles
  * join with dovetail tabs (in the plane of the board) and plates pressed into
  * pockets on the back, with pins (holding it flat); where seams cross there is
  * a plate whenever it clears the slots.
@@ -151,6 +149,7 @@ export function plannedSkadis(o: SkadisOptions): SkadisOptions {
     ...o,
     pitch: o.pattern === 'dense' ? Math.max(o.pitch, Math.ceil((o.slotL + 4) * 10) / 10) : o.pitch,
     border: frame === 'led' ? Math.max(o.border, r1(ledChannel(o) + o.chamfer + 1)) : o.border,
+    ...(o.shape === 'hex' && o.continuous ? { hexGap: 0 } : {}),
     frame,
     zones: rect ? o.zones : [],
     hang,
@@ -322,7 +321,7 @@ export interface SkadisPlan {
   tiles: SkadisTile[];
   cols: number;
   rows: number;
-  /** Rectangle boards: the lattice, and where the seams are (upright seams are lattice columns without slots). */
+  /** Rectangle boards: the lattice and the positions of the tile seams. */
   lattice?: SkadisLattice;
   seamsX: number[];
   seamsY: number[];
@@ -332,7 +331,7 @@ export interface SkadisPlan {
    * Hexagons: their size and centres; built from tiles, the hexagon's corners (CCW from the top one, its box's
    * bottom-left at 0, 0) and the pockets for joint plates on its back (by centre, tile coordinates).
    */
-  hex?: { w: number; h: number; centres: Vec2[]; poly?: Vec2[]; pockets?: Vec2[] };
+  hex?: { w: number; h: number; centres: Vec2[]; poly?: Vec2[]; pockets?: Vec2[]; cuts?: Vec2[][]; usable?: Vec2[]; tilePockets?: Vec2[][] };
   /**
    * Built from tiles: tile (q, r)'s place is origin + q·`q` + r·`r` (a hexagon's centre, a rectangle's
    * bottom-left corner), `at` each tile's (q, r) in tile order.
@@ -372,8 +371,7 @@ export function skadisLattice(
 }
 
 /**
- * A rectangle board's slots (the pattern's, less the seams' columns, the rows
- * a dense board's level seams take, and the zones), its solid points (lattice
+ * A rectangle board's slots (excluding zones and legacy seam gaps), its solid points (lattice
  * points without a slot, off the seams; on a dense board the middles between
  * four slots), and how much plastic a box leaves to the nearest slot. Built
  * from tiles (`grid`), only what is on the tiles: a slot with the border round
@@ -398,7 +396,8 @@ function boardGrid(o: SkadisOptions, L: SkadisLattice, seamsX: number[], seamsY:
   const bw = o.slotW / 2 + o.border;
   const bl = o.slotL / 2 + o.border;
   const has = (i: number, j: number) => {
-    if (i < 0 || j < 0 || i >= L.nx || j >= L.ny || cols.has(i) || rows.has(j) || !patternSlot(o.pattern, i, j)) return false;
+    if (i < 0 || j < 0 || i >= L.nx || j >= L.ny || !patternSlot(o.pattern, i, j)) return false;
+    if (!o.continuous && (cols.has(i) || rows.has(j))) return false;
     const [x, y] = at(i, j);
     return !zones.some((z) => x > z.x0 && x < z.x1 && y > z.y0 && y < z.y1) && on(x - bw, y - bl, x + bw, y + bl);
   };
@@ -492,7 +491,9 @@ export const setTilesPlanner = (f: typeof tilesPlanner) => (tilesPlanner = f);
 /** Plan a board for the space (or from the tiles) on the bed areas it prints on. */
 export function planSkadis(raw: SkadisOptions, areas: BedArea[]): SkadisPlan {
   const o = plannedSkadis(raw);
-  const plan = o.layout === 'tiles' ? (tilesPlanner?.(o, areas) ?? emptyPlan(o, '')) : o.shape === 'hex' ? planHex(o, areas) : planRect(o, areas);
+  const plan = o.layout === 'tiles' || (o.shape === 'hex' && o.continuous)
+    ? (tilesPlanner?.(o, areas) ?? emptyPlan(o, ''))
+    : o.shape === 'hex' ? planHex(o, areas) : planRect(o, areas);
   if (o.pitch > raw.pitch) plan.warnings.unshift(`Dense slots need a step of ${o.pitch} mm or more (4 mm more than a slot): the lattice is ${o.pitch} mm.`);
   return plan;
 }
@@ -589,7 +590,7 @@ export function planRect(o: SkadisOptions, areas: BedArea[], cells?: RectTiles):
   const g = boardGrid(o, L, seamsX, seamsY, zones, grid);
   // Joints and mounts keep off the frame's rim and LED channel round the outer edge.
   const edge = o.frame === 'led' ? ledChannel(o) : o.frame === 'rim' ? rimWidth(o) : 0;
-  const joints = planJoints(join, xs, ys, L, g, edge, warnings, on);
+  const joints = planJoints({ ...o, join }, xs, ys, L, g, edge, warnings, on);
   const maxLen = Math.max(...areas.map((a) => Math.max(a.w, a.d))) - 2;
   const hung = planHang(o, tiles, g, seamsY, joints, planMounts(o, tiles, g, seamsY, joints, zones, edge), zones, maxLen, warnings);
   const mounts = hung.mounts;
@@ -623,8 +624,8 @@ function splitRect(o: SkadisOptions, areas: BedArea[], L: SkadisLattice, reach: 
   const P = L.p;
   const colX = (i: number) => r3(L.ox + P * i);
   const rowY = (j: number) => r3(L.oy + P * j);
-  // Upright seams on a slot column (it loses its slots), level ones through a row of slots (a dense board's lose theirs); a
-  // square grid's along its empty columns and rows. Never in the outermost ones.
+  // Both seam directions follow lattice lines. A square grid uses empty columns and rows.
+  // Never split along the outermost lines.
   const inner = (n: number) => Array.from({ length: Math.max(0, n - 2) }, (_, k) => k + 1).filter((k) => o.pattern !== 'square' || k & 1);
   const cutsX = inner(L.nx).map(colX);
   const cutsY = inner(L.ny).map(rowY);
@@ -649,7 +650,7 @@ function splitRect(o: SkadisOptions, areas: BedArea[], L: SkadisLattice, reach: 
  * the slots. `on`: whether there is a tile in column c, row r (a seam only where two are, a crossing's plate where four).
  */
 function planJoints(
-  join: SkadisJoin,
+  { join, pattern, continuous }: SkadisOptions,
   xs: number[],
   ys: number[],
   L: SkadisLattice,
@@ -668,14 +669,14 @@ function planJoints(
   const half = SKADIS.plate.size / 2 + SKADIS.plate.gap;
   const { depth, head, gap } = SKADIS.tab;
   const hw = head / 2 + gap;
-  const fits = (x: number, y: number, seam: SkadisJoint['seam']) =>
-    (plates || seam === 'xy'
+  const fits = (x: number, y: number, seam: SkadisJoint['seam'], plate: boolean) =>
+    (plate
       ? g.clear(x - half, y - half, x + half, y + half)
       : seam === 'x'
         ? g.clear(x - 0.5, y - hw, x + depth + gap, y + hw)
         : g.clear(x - hw, y - 0.5, x + hw, y + depth + gap)) >= 1.2;
   const four = (c: number, r: number) => on(c, r) && on(c + 1, r) && on(c, r + 1) && on(c + 1, r + 1);
-  if (plates) seamsX.forEach((x, c) => seamsY.forEach((y, r) => four(c, r) && fits(x, y, 'xy') && out.push({ kind: 'plate', x, y, seam: 'xy' })));
+  if (plates) seamsX.forEach((x, c) => seamsY.forEach((y, r) => four(c, r) && fits(x, y, 'xy', true) && out.push({ kind: 'plate', x, y, seam: 'xy' })));
   // Room left for a crossing's plate (and a joint's own half), and from the outer edge (and its LED channel).
   const fromCross = SKADIS.plate.size / 2 + SKADIS.plate.gap + 12;
   const fromEdge = Math.max(half + 3, edge + half + 1);
@@ -693,13 +694,21 @@ function planJoints(
     return at.sort((p, q) => p - q);
   };
   const kindAt = (k: number): SkadisJoint['kind'] => (join === 'tabs' ? 'tab' : join === 'plates' ? 'plate' : k % 2 === 0 ? 'tab' : 'plate');
-  // Joints at the sites that clear the slots; a stretch with sites but none clear (a short step) goes without.
-  const place = (a: number, b: number, sites: number[], ok: (v: number) => boolean, add: (v: number, k: number) => void) => {
-    const at = pick(a, b, sites.filter(ok));
-    if (!at.length && pick(a, b, sites).length) bare = true;
-    at.forEach(add);
+  const place = (a: number, b: number, sites: number[], ok: (v: number, plate: boolean) => boolean, add: (v: number, kind: SkadisJoint['kind']) => void) => {
+    const candidates = (plate: boolean) => pick(a, b, sites.filter((v) => ok(v, plate)));
+    let at = candidates(plates);
+    // A narrow strip between continuous slots may fit a dovetail even when a plate is too wide.
+    const tabsOnly = continuous && join === 'both' && !at.length;
+    if (tabsOnly) at = candidates(false);
+    if (!at.length && (continuous || pick(a, b, sites).length)) bare = true;
+    at.forEach((v, k) => add(v, tabsOnly ? 'tab' : kindAt(k)));
   };
-  const rowsY = Array.from({ length: L.ny }, (_, j) => r3(L.oy + P * j));
+  // On a continuous dense grid the material for a joint lies halfway between slots.
+  const subdivisions = continuous && pattern === 'dense' ? 2 : 1;
+  const sitesAlong = (origin: number, count: number) =>
+    Array.from({ length: subdivisions * (count - 1) + 1 }, (_, k) => r3(origin + P * k / subdivisions));
+  const rowsY = sitesAlong(L.oy, L.ny);
+  const colsX = sitesAlong(L.ox, L.nx);
   // Each stretch between two tiles, its ends at a crossing where a tile is past either.
   seamsX.forEach((x, c) => {
     for (let r = 0; r + 1 < ys.length; r++) {
@@ -710,17 +719,14 @@ function planJoints(
         a,
         b,
         rowsY,
-        (y) => fits(x, y, 'x'),
-        (y, k) => out.push({ kind: kindAt(k), x, y, seam: 'x' }),
+        (y, plate) => fits(x, y, 'x', plate),
+        (y, kind) => out.push({ kind, x, y, seam: 'x' }),
       );
     }
   });
   seamsY.forEach((y, r) => {
     const j = Math.round((y - L.oy) / P);
-    // Along a level seam, only where no slot is (cut): the solid lattice points of its row.
-    const empty = Array.from({ length: L.nx }, (_, i) => i)
-      .filter((i) => !g.has(i, j))
-      .map((i) => r3(L.ox + P * i));
+    const empty = colsX.filter((_, k) => k % subdivisions !== 0 || !g.has(k / subdivisions, j));
     for (let c = 0; c + 1 < xs.length; c++) {
       if (!on(c, r) || !on(c, r + 1)) continue;
       const a = xs[c] + (on(c - 1, r) || on(c - 1, r + 1) ? fromCross : fromEdge);
@@ -729,8 +735,8 @@ function planJoints(
         a,
         b,
         empty,
-        (x) => fits(x, y, 'y'),
-        (x, k) => out.push({ kind: kindAt(k), x, y, seam: 'y' }),
+        (x, plate) => fits(x, y, 'y', plate),
+        (x, kind) => out.push({ kind, x, y, seam: 'y' }),
       );
     }
   });
@@ -1140,7 +1146,7 @@ export function hexPlan(
   grid?: SkadisPlan['grid'],
 ): SkadisPlan {
   const local = hexLocalMounts(o, hw, poly);
-  return {
+  const plan: SkadisPlan = {
     shape: 'hex',
     W,
     H,
@@ -1160,6 +1166,109 @@ export function hexPlan(
     ...(grid ? { grid } : {}),
     warnings: [],
   };
+  if (o.continuous && grid && poly) continuousHexSlots(plan, o, local);
+  return plan;
+}
+
+/** Adjacent axial cell across each edge of the point-up hexagon, in polygon order. */
+const HEX_NEIGHBOURS: SkadisCell[] = [[-1, 1], [-1, 0], [0, -1], [1, -1], [1, 0], [0, 1]];
+
+/**
+ * Slots are cut from one board lattice, including complementary openings at internal seams.
+ * Only exposed edges keep a border. Mounts at shared corners are omitted so they cannot plug
+ * a slot restored across that seam. The saved global list is also what attachments can use.
+ */
+function continuousHexSlots(plan: SkadisPlan, o: SkadisOptions, localMounts: ReturnType<typeof hexLocalMounts>) {
+  const hex = plan.hex!;
+  const grid = plan.grid!;
+  const poly = hex.poly!;
+  const there = new Set(grid.at.map(String));
+  const outer = grid.at.map(([q, r]) => HEX_NEIGHBOURS.map(([dq, dr]) => !there.has(`${q + dq},${r + dr}`)));
+  // hexLocalMounts returns corners 0,3 only when posts/spacers are off.
+  const corners = o.standoff === 'posts' || o.standoff === 'spacers' ? [0, 1, 2, 3, 4, 5] : [0, 3];
+  plan.mounts = plan.tiles.flatMap((t, ti) => localMounts.flatMap((m, k) => {
+    const corner = corners[k];
+    return outer[ti][corner] && outer[ti][(corner + 5) % 6]
+      ? [{ x: r3(t.x0 + m.x), y: r3(t.y0 + m.y), screw: m.screw, tile: t.id }]
+      : [];
+  }));
+  const edges = poly.map(([x, y], k) => {
+    const [ex, ey] = [poly[(k + 1) % 6][0] - x, poly[(k + 1) % 6][1] - y];
+    const len = Math.hypot(ex, ey);
+    return { x, y, nx: -ey / len, ny: ex / len };
+  });
+  const radius = o.slotW / 2;
+  const halfLine = (o.slotL - o.slotW) / 2;
+  const mountClearance = mountRadius(o) + 1.5;
+  const cuts: Vec2[][] = plan.tiles.map(() => []);
+  const usable: Vec2[] = [];
+  const [ox, oy] = grid.origin;
+  const par = hexPar(o);
+  // Enumerate near occupied cells, so a few tiles far apart cost no more than adjacent ones.
+  const candidates = new Map<string, { i: number; j: number; tiles: number[] }>();
+  plan.tiles.forEach((t, ti) => {
+    const i0 = Math.floor((t.x0 - radius - o.chamfer - ox) / o.pitch);
+    const i1 = Math.ceil((t.x1 + radius + o.chamfer - ox) / o.pitch);
+    const j0 = Math.floor((t.y0 - o.slotL / 2 - o.chamfer - oy) / o.pitch);
+    const j1 = Math.ceil((t.y1 + o.slotL / 2 + o.chamfer - oy) / o.pitch);
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+      if (!patternSlot(o.pattern, i + par, j + par)) continue;
+      const key = `${i},${j}`;
+      const c = candidates.get(key);
+      if (c) c.tiles.push(ti);
+      else candidates.set(key, { i, j, tiles: [ti] });
+    }
+  });
+  for (const { i, j, tiles } of candidates.values()) {
+      const [x, y] = [r3(ox + i * o.pitch), r3(oy + j * o.pitch)];
+      const touched: { ti: number; x: number; y: number }[] = [];
+      let exposed = false;
+      for (const ti of tiles) {
+        const t = plan.tiles[ti];
+        const [lx, ly] = [x - t.x0, y - t.y0];
+        if (lx < -radius - o.chamfer || lx > hex.w + radius + o.chamfer || ly < -o.slotL / 2 - o.chamfer || ly > hex.h + o.slotL / 2 + o.chamfer) continue;
+        const distances = edges.map((e) => (lx - e.x) * e.nx + (ly - e.y) * e.ny - halfLine * Math.abs(e.ny));
+        if (distances.some((d, k) => d + 2 * halfLine * Math.abs(edges[k].ny) < -radius - o.chamfer - EPS)) continue;
+        touched.push({ ti, x: r3(lx), y: r3(ly) });
+        if (distances.some((d, k) => outer[ti][k] && d < o.border + radius - EPS)) exposed = true;
+      }
+      if (!touched.length || exposed) continue;
+      if (plan.mounts.some((m) => Math.hypot(m.x - x, Math.max(0, Math.abs(m.y - y) - halfLine)) - radius < mountClearance)) continue;
+      usable.push([x, y]);
+      for (const t of touched) cuts[t.ti].push([t.x, t.y]);
+  }
+  hex.cuts = cuts;
+  hex.usable = usable;
+  plan.slots = usable.length;
+  let short = false;
+  // A fully surrounded tile has no exposed corner for a screw. Put replacement mounts
+  // in the solid spaces between slots, without removing any slot from the lattice.
+  plan.tiles.forEach((t, ti) => {
+    const on = plan.mounts.filter((m) => m.tile === t.id);
+    let screws = on.filter((m) => m.screw).length;
+    if (screws >= 2) return;
+    const candidates: Vec2[] = [];
+    for (let i = Math.ceil((t.x0 - ox) * 2 / o.pitch); ox + i * o.pitch / 2 <= t.x1; i++) {
+      for (let j = Math.ceil((t.y0 - oy) * 2 / o.pitch); oy + j * o.pitch / 2 <= t.y1; j++) {
+        const [x, y] = [r3(ox + i * o.pitch / 2 - t.x0), r3(oy + j * o.pitch / 2 - t.y0)];
+        if (edges.some((e) => (x - e.x) * e.nx + (y - e.y) * e.ny < mountRadius(o) + 2.5)) continue;
+        if (cuts[ti].some(([sx, sy]) => Math.hypot(sx - x, Math.max(0, Math.abs(sy - y) - halfLine)) - radius < mountClearance + 0.002)) continue;
+        candidates.push([x, y]);
+      }
+    }
+    while (screws < 2) {
+      const target = screws === 0 ? hex.w / 4 : hex.w * 3 / 4;
+      const available = candidates.filter(([x, y]) => on.every((m) => Math.hypot(t.x0 + x - m.x, t.y0 + y - m.y) >= 2 * mountRadius(o) + 3));
+      available.sort((a, b) => (a[0] - target) ** 2 + (a[1] - hex.h / 2) ** 2 - (b[0] - target) ** 2 - (b[1] - hex.h / 2) ** 2);
+      const at = available[0];
+      if (!at) { short = true; break; }
+      const mount = { x: r3(t.x0 + at[0]), y: r3(t.y0 + at[1]), screw: true, tile: t.id };
+      on.push(mount);
+      plan.mounts.push(mount);
+      screws++;
+    }
+  });
+  if (short) plan.warnings.push('Some hexagons have no room for two screw mounts clear of the slots: use a larger tile or a wider pitch.');
 }
 
 /** Where a hexagon's centre is on the lattice, built from tiles: off the slots on a square grid (so the upright edges between them are too). */
@@ -1234,6 +1343,7 @@ function hexSlots(o: SkadisOptions, hw: number, hh: number, mounts: { x: number;
 export function boardSlots(plan: SkadisPlan, raw: SkadisOptions): Vec2[] {
   const o = plannedSkadis(raw);
   if (plan.shape === 'hex' && plan.hex) {
+    if (plan.hex.usable) return plan.hex.usable;
     const { w: hw, poly } = plan.hex;
     const local = hexSlots(o, hw, poly ? plan.hex.h : (hw * SQ3) / 2, hexLocalMounts(o, hw, poly), poly, plan.grid ? hexPar(o) : 0);
     // Built from tiles, exactly on the board's one lattice.
@@ -1252,6 +1362,7 @@ export function boardSlots(plan: SkadisPlan, raw: SkadisOptions): Vec2[] {
 /** Outline of each tile on the wall (CCW), for drawing the board. */
 export function tileOutlines(plan: SkadisPlan, o: SkadisOptions): Vec2[][] {
   if (plan.shape === 'hex' && plan.hex) {
+    if (plan.hex.cuts) return skadisTileSpecs(plan, o).map((s, i) => s.outline.map(([x, y]) => [r3(plan.tiles[i].x0 + x), r3(plan.tiles[i].y0 + y)] as Vec2));
     const { w: hw, poly } = plan.hex;
     return plan.tiles.map((t) =>
       roundedPolygon(poly ? poly.map(([x, y]) => [r3(t.x0 + x), r3(t.y0 + y)] as Vec2) : hexCorners((t.x0 + t.x1) / 2, (t.y0 + t.y1) / 2, hw), o.corner),
@@ -1290,7 +1401,7 @@ export interface SkadisTileSpec {
   /** Posts on the back this tall, or 0. */
   posts: number;
   screw: number;
-  number?: { text: string; x: number; y: number };
+  number?: { text: string; x: number; y: number; h?: number };
   /** Holes in the front for the frame strips' pins: their diameter and depth. */
   pins?: { at: Vec2[]; d: number; depth: number };
   /** The screw holes through posts are made for covers. */
@@ -1332,8 +1443,23 @@ export function skadisTileSpecs(plan: SkadisPlan, raw: SkadisOptions): SkadisTil
     const local = hexLocalMounts(o, hw, poly);
     const slots = hexSlots(o, hw, poly ? hh : (hw * SQ3) / 2, local, poly, plan.grid ? hexPar(o) : 0);
     const outline = roundedPolygon(poly ?? hexCorners(hw / 2, hh / 2, hw), o.corner);
+    const there = new Set(plan.grid?.at.map(String));
     // Hexagons go up in any order: no numbers, so they are all one part.
-    return plan.tiles.map(() => ({ outline, ...common, slots, tabs: [], sockets: [], pockets: plan.hex?.pockets ?? [], mounts: local }));
+    return plan.tiles.map((t, i) => ({
+      outline: plan.hex!.cuts && plan.grid && poly
+        ? roundedPolygon(poly, HEX_NEIGHBOURS.map(([dq, dr], k) => {
+          const [q, r] = plan.grid!.at[i];
+          const [pq, pr] = HEX_NEIGHBOURS[(k + 5) % 6];
+          return !there.has(`${q + dq},${r + dr}`) && !there.has(`${q + pq},${r + pr}`) ? o.corner : 0;
+        }))
+        : outline,
+      ...common, slots: plan.hex!.cuts?.[i] ?? slots, tabs: [], sockets: [],
+      ...(plan.hex!.cuts && o.numbers ? { number: { text: String(t.id), x: r3(hw / 2 + o.pitch / 2), y: r3(hh / 2 + o.pitch / 2), h: r3(Math.min(6, o.pitch / 4)) } } : {}),
+      pockets: plan.hex!.tilePockets?.[i] ?? plan.hex!.pockets ?? [],
+      mounts: plan.hex!.cuts
+        ? plan.mounts.filter((m) => m.tile === t.id).map((m) => ({ x: r3(m.x - t.x0), y: r3(m.y - t.y0), screw: m.screw }))
+        : local,
+    }));
   }
   const L = plan.lattice;
   if (!L) return [];
@@ -1454,20 +1580,22 @@ export function tileBounds(spec: SkadisTileSpec): { x0: number; y0: number; w: n
 }
 
 /** A convex polygon (CCW) with its corners rounded to radius `r`. */
-export function roundedPolygon(pts: Vec2[], r: number, segs = 6): Vec2[] {
-  if (r <= 0) return pts;
+export function roundedPolygon(pts: Vec2[], r: number | number[], segs = 6): Vec2[] {
+  if (typeof r === 'number' && r <= 0) return pts;
   const n = pts.length;
   const out: Vec2[] = [];
   for (let k = 0; k < n; k++) {
     const p = pts[(k + n - 1) % n];
     const v = pts[k];
     const q = pts[(k + 1) % n];
+    const radius = typeof r === 'number' ? r : r[k];
+    if (radius <= 0) { out.push(v); continue; }
     const a = norm([p[0] - v[0], p[1] - v[1]]);
     const b = norm([q[0] - v[0], q[1] - v[1]]);
     const half = Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1]))) / 2;
-    const d = r / Math.tan(half);
+    const d = radius / Math.tan(half);
     const bis = norm([a[0] + b[0], a[1] + b[1]]);
-    const c: Vec2 = [v[0] + (bis[0] * r) / Math.sin(half), v[1] + (bis[1] * r) / Math.sin(half)];
+    const c: Vec2 = [v[0] + (bis[0] * radius) / Math.sin(half), v[1] + (bis[1] * radius) / Math.sin(half)];
     const t0: Vec2 = [v[0] + a[0] * d, v[1] + a[1] * d];
     const t1: Vec2 = [v[0] + b[0] * d, v[1] + b[1] * d];
     let a0 = Math.atan2(t0[1] - c[1], t0[0] - c[0]);
@@ -1476,7 +1604,7 @@ export function roundedPolygon(pts: Vec2[], r: number, segs = 6): Vec2[] {
     if (a1 - a0 > Math.PI) a0 += 2 * Math.PI;
     for (let i = 0; i <= segs; i++) {
       const ang = a0 + ((a1 - a0) * i) / segs;
-      out.push([r3(c[0] + r * Math.cos(ang)), r3(c[1] + r * Math.sin(ang))]);
+      out.push([r3(c[0] + radius * Math.cos(ang)), r3(c[1] + radius * Math.sin(ang))]);
     }
   }
   return out;
@@ -1636,9 +1764,11 @@ export function buildSkadisTile(w: Wasm, spec: SkadisTileSpec): MeshData {
     }
     if (spec.number) {
       const N = SKADIS.number;
-      const size = textSize(spec.number.text, N.h, N.stroke);
+      const height = spec.number.h ?? N.h;
+      const stroke = N.stroke * height / N.h;
+      const size = textSize(spec.number.text, height, stroke);
       // Mirrored here, so it reads from the back once the tile is turned face down.
-      for (const g of textRects(spec.number.text, N.h, N.stroke)) {
+      for (const g of textRects(spec.number.text, height, stroke)) {
         const x0 = spec.number.x + size.w / 2 - g.x1;
         const x1 = spec.number.x + size.w / 2 - g.x0;
         const y0 = spec.number.y - size.h / 2 + g.y0;

@@ -3,6 +3,10 @@ import { allDrawers, useStore } from '../state/store';
 import { BoardTemplatesDialog } from './boardTemplatesLazy';
 import { GRID_BOARD_NAMES, isGridBoard, type GridBoardKind } from '../lib/gridBoards';
 import { useWallView } from '../state/wallView';
+import { LazyDialog, lazyNamed } from './lazy';
+import { DrawerNameDialog } from './DrawerNameDialog';
+
+const StandaloneDrawerDialog = lazyNamed(() => import('./ProjectDialogs'), 'StandaloneDrawerDialog');
 
 /** Top-bar drawer picker: switch, add, duplicate, rename, delete. */
 export function DrawerSwitcher() {
@@ -22,7 +26,12 @@ export function DrawerSwitcher() {
   const [open, setOpen] = useState(false);
   // The starter-board picker (BoardTemplates.tsx), open after the menu closes.
   const [templates, setTemplates] = useState(false);
+  const [standalone, setStandalone] = useState(false);
+  const [nameDialog, setNameDialog] = useState<
+    { kind: 'create'; name: string } | { kind: 'rename'; id: string; name: string } | null
+  >(null);
   const ref = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const active = drawers.find((d) => d.id === activeId) ?? drawers[0];
 
   useEffect(() => {
@@ -41,7 +50,7 @@ export function DrawerSwitcher() {
 
   return (
     <div className="drawer-switcher" ref={ref}>
-      <button className="drawer-current" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} title="Switch drawer">
+      <button ref={trigger} className="drawer-current" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} title="Switch drawer">
         <span className="drawer-current-label">Drawer</span>
         <b>{active?.name}</b>
         <span aria-hidden>▾</span>
@@ -92,12 +101,14 @@ export function DrawerSwitcher() {
           <div className="drawer-menu-actions">
             <button
               onClick={() => {
-                const name = prompt('Name for the new drawer', `Drawer ${drawers.length + 1}`);
-                if (name !== null) addDrawer(name);
+                setNameDialog({ kind: 'create', name: `Drawer ${drawers.length + 1}` });
                 setOpen(false);
               }}
             >
               New drawer
+            </button>
+            <button title="Print bins for Gridfinity, Skådis, openGrid or Multiboard without printing a board" onClick={() => { setStandalone(true); setOpen(false); }}>
+              New: standalone bins…
             </button>
             {/* One click: a drawer for a baseplate you have, sized in grid units on the Drawer tab. */}
             <button
@@ -161,8 +172,8 @@ export function DrawerSwitcher() {
             </button>
             <button
               onClick={() => {
-                const name = prompt('Rename drawer', active?.name);
-                if (name) renameDrawer(activeId, name);
+                setNameDialog({ kind: 'rename', id: activeId, name: active?.name ?? '' });
+                setOpen(false);
               }}
             >
               Rename
@@ -181,6 +192,19 @@ export function DrawerSwitcher() {
         </div>
       )}
       {templates && <BoardTemplatesDialog target="new" onClose={() => setTemplates(false)} />}
+      {standalone && <LazyDialog scope="Standalone bins" onClose={() => setStandalone(false)}><StandaloneDrawerDialog onClose={() => setStandalone(false)} /></LazyDialog>}
+      {nameDialog && <DrawerNameDialog
+        title={nameDialog.kind === 'create' ? 'New drawer' : 'Rename drawer'}
+        initialName={nameDialog.name}
+        submitLabel={nameDialog.kind === 'create' ? 'Create drawer' : 'Save name'}
+        returnFocus={trigger}
+        onClose={() => setNameDialog(null)}
+        onSubmit={(name) => {
+          if (nameDialog.kind === 'create') addDrawer(name);
+          else renameDrawer(nameDialog.id, name);
+          setNameDialog(null);
+        }}
+      />}
     </div>
   );
 }

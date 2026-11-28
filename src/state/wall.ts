@@ -117,6 +117,25 @@ export function updateAttachment(id: string, patch: Partial<Omit<PlacedAttachmen
   write(list().map((a) => (a.id === id ? { ...('x' in patch || 'y' in patch ? put(a) : a), ...patch } : a)));
 }
 
+/** Change only drawing order (last is front); one undo step, with the selection kept. */
+function reorderAttachment(id: string, front: boolean) {
+  const current = list();
+  const i = current.findIndex((a) => a.id === id);
+  if (i < 0 || i === (front ? current.length - 1 : 0)) return;
+  const rest = current.filter((a) => a.id !== id);
+  write(front ? [...rest, current[i]] : [current[i], ...rest]);
+}
+
+/** Draw this attachment above the others in the front view. */
+export function bringAttachmentToFront(id: string) {
+  reorderAttachment(id, true);
+}
+
+/** Draw this attachment below the others in the front view. */
+export function sendAttachmentToBack(id: string) {
+  reorderAttachment(id, false);
+}
+
 /** Change some of an attachment's options. */
 export function setAttachmentOpts(id: string, patch: Record<string, unknown>) {
   write(list().map((a) => (a.id === id ? { ...a, opts: { ...a.opts, ...patch } } : a)));

@@ -1,16 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import type { Vec2 } from '../lib/geometry/kernel';
 import type { SkadisPlan } from '../lib/geometry/skadis';
 import type { WallBoard, WallPlacement } from '../lib/wall/plan';
-import { useStore, useUnits } from '../state/store';
+import { attachmentSelection, useStore, useUnits } from '../state/store';
 import { addTile, removeTile } from '../state/skadisTiles';
-import { isTouch, useCoarsePointer } from './touch';
+import { useCoarsePointer } from './touch';
 import { FINGER_PX, atLeastPx, useMmPerPx } from './wallTouch';
 import { asDrawer, type PrintJob } from '../lib/project';
 // Loaded with the board's kinds and planning, as the board editor is (lib/printedBoards.ts goes with them).
 import '../lib/wall/kinds/all';
 import { markText, markTitle, partMarks } from '../lib/printedBoards';
 import './boardTiles.css';
+import { useBoardViewport } from './useBoardViewport';
+import { BoardViewportToolbar } from './BoardViewportToolbar';
+import { selectAttachment } from '../state/wall';
 
 type Grid = NonNullable<SkadisPlan['grid']>;
 
@@ -41,10 +45,17 @@ const AROUND: Record<'hex' | 'rect', Vec2[]> = {
  * slots shows red. With `job` (the drawer's view), a tile printed already has a
  * ✓ in its corner, one changed since it was printed a dot (lib/printed.ts). On a
  * touch screen the ✕ grows to a fingertip's size, a tile is picked by a tap (a press
- * that pans or pinches the page picks nothing), and the page still pans and zooms over it.
+ * that pans or pinches picks nothing), and the board can be panned and zoomed.
  */
-export function BoardTiles({ grid, board, placed, hex, job }: { grid: Grid; board: WallBoard; placed: WallPlacement[]; hex: boolean; job?: PrintJob }) {
-  const [sel, setSel] = useState<string | null>(null);
+export function BoardTiles({ grid, board, placed, hex, job, selectedTile, onSelectTile }: {
+  grid: Grid; board: WallBoard; placed: WallPlacement[]; hex: boolean; job?: PrintJob;
+  selectedTile?: string | null; onSelectTile?: (id: string | null) => void;
+}) {
+  const [localTile, setLocalTile] = useState<string | null>(null);
+  const sel = onSelectTile ? selectedTile ?? null : localTile;
+  const setSel = (id: string | null) => { setLocalTile(id); onSelectTile?.(id); };
+  const tileId = (i: number) => String(job?.drawers[0]?.plan.pieces[i]?.id ?? i);
+  const attachmentIds = useStore(useShallow((s) => attachmentSelection(s.ui)));
   // Printed, or changed since (lib/printedBoards.ts): the tiles are the board's pieces, in the same order.
   const record = useStore((s) => s.printed);
   const drawerId = useStore((s) => s.activeDrawerId);
@@ -78,8 +89,6 @@ export function BoardTiles({ grid, board, placed, hex, job }: { grid: Grid; boar
   const several = grid.at.length > 1;
   const svg = useRef<SVGSVGElement>(null);
   const coarse = useCoarsePointer();
-  // The press under way is a finger's: tiles are picked, and the selection let go, by its tap.
-  const finger = useRef(false);
 
   // Delete takes the selected tile away; Escape lets it go.
   useEffect(() => {
@@ -87,14 +96,15 @@ export function BoardTiles({ grid, board, placed, hex, job }: { grid: Grid; boar
       const t = e.target as HTMLElement;
       if (!sel || e.defaultPrevented || t.closest('input, textarea, select, [role="combobox"], [contenteditable]')) return;
       if ((e.key === 'Delete' || e.key === 'Backspace') && several) {
-        removeTile(sel.split(',').map(Number) as Vec2);
+        const index = grid.at.findIndex((_, i) => tileId(i) === sel);
+        if (index >= 0) removeTile(grid.at[index]);
         setSel(null);
         e.preventDefault();
       } else if (e.key === 'Escape') setSel(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [sel, several]);
+  }, [sel, several, grid.at, job, onSelectTile]);
 
   // The view: the board and every "+", a margin round.
   const M = Math.max(box.w, box.h) * 0.08;
@@ -115,7 +125,16 @@ export function BoardTiles({ grid, board, placed, hex, job }: { grid: Grid; boar
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [board.slots, board.ctx.slotW, board.ctx.slotL, Y0, Y1]);
   // A finger's ✕: drawn at least 22 px across, taking a press 40 px across.
-  const mmPerPx = useMmPerPx(svg, [X0, X1, Y0, Y1]);
+  const viewport = useBoardViewport(svg, { x: X0, y: Y0, w: X1 - X0, h: Y1 - Y0 });
+  const mmPerPx = useMmPerPx(svg, [X0, X1, Y0, Y1, viewport.viewBox]);
+  const selectedOutline = board.outlines.find((_, i) => tileId(i) === sel);
+  const selectionPoints = selectedOutline?.map(([x, y]) => [x, sy(y)])
+    ?? placed.filter((p) => attachmentIds.includes(p.id)).flatMap((p) => [[p.x0, sy(p.y1)], [p.x1, sy(p.y0)]]);
+  const selection = selectionPoints.length ? {
+    x: Math.min(...selectionPoints.map((p) => p[0])), y: Math.min(...selectionPoints.map((p) => p[1])),
+    w: Math.max(...selectionPoints.map((p) => p[0])) - Math.min(...selectionPoints.map((p) => p[0])),
+    h: Math.max(...selectionPoints.map((p) => p[1])) - Math.min(...selectionPoints.map((p) => p[1])),
+  } : null;
   const rx = coarse ? atLeastPx(unit * 0.06, 11, mmPerPx) : unit * 0.06;
   const rHit = coarse ? atLeastPx(rx, FINGER_PX / 2, mmPerPx) : 0;
   const what = hex ? 'hexagon' : 'tile';
@@ -130,13 +149,14 @@ export function BoardTiles({ grid, board, placed, hex, job }: { grid: Grid; boar
         </div>
       </div>
       <div className="board-tiles">
+        <BoardViewportToolbar viewport={viewport} selection={selection} />
         <svg
           ref={svg}
-          viewBox={`${X0} ${Y0} ${X1 - X0} ${Y1 - Y0}`}
+          {...viewport.svgProps}
+          data-testid="board-tiles-svg"
+          viewBox={viewport.viewBox}
           preserveAspectRatio="xMidYMid meet"
-          onPointerDownCapture={(e) => (finger.current = isTouch(e))}
-          onPointerDown={() => finger.current || setSel(null)}
-          onClick={() => finger.current && setSel(null)}
+          onClick={() => { setSel(null); selectAttachment(null); }}
           role="application"
           aria-label={`The board's ${what}s: + adds one, ✕ takes one away`}
         >
@@ -147,7 +167,7 @@ export function BoardTiles({ grid, board, placed, hex, job }: { grid: Grid; boar
               role="button"
               aria-label={`Add a ${what} here`}
               onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => addTile(c)}
+              onClick={(e) => { e.stopPropagation(); addTile(c); }}
             >
               <title>Add a {what} here</title>
               <polygon points={poly(outline, place(c))} />
@@ -163,15 +183,14 @@ export function BoardTiles({ grid, board, placed, hex, job }: { grid: Grid; boar
             return (
               <polygon
                 key={key}
-                className={`bt-tile${sel === key ? ' selected' : ''}`}
+                data-tile-id={tileId(i)}
+                className={`bt-tile${sel === tileId(i) ? ' selected' : ''}`}
                 points={poly(o)}
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  if (!finger.current) setSel(key);
-                }}
+                onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
-                  setSel(key);
+                  selectAttachment(null);
+                  setSel(tileId(i));
                 }}
               >
                 {m && <title>{markTitle(m)}</title>}
@@ -180,7 +199,9 @@ export function BoardTiles({ grid, board, placed, hex, job }: { grid: Grid; boar
           })}
           <path className="bt-slots" d={slotPath} />
           {placed.map((p) => (
-            <rect key={p.id} className={`bt-att${p.ok ? '' : ' bad'}`} x={p.x0} y={sy(p.y1)} width={p.x1 - p.x0} height={p.y1 - p.y0} rx={2}>
+            <rect key={p.id} data-attachment-id={p.id} className={`bt-att${attachmentIds.includes(p.id) ? ' selected' : ''}${p.ok ? '' : ' bad'}`}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => { e.stopPropagation(); setSel(null); selectAttachment(p.id); }} x={p.x0} y={sy(p.y1)} width={p.x1 - p.x0} height={p.y1 - p.y0} rx={2}>
               <title>{p.name}</title>
             </rect>
           ))}
@@ -214,7 +235,8 @@ export function BoardTiles({ grid, board, placed, hex, job }: { grid: Grid; boar
                   role="button"
                   aria-label={`Take this ${what} away`}
                   onPointerDown={(e) => e.stopPropagation()}
-                  onClick={() => {
+                  onClick={(e) => {
+                    e.stopPropagation();
                     removeTile(c);
                     setSel(null);
                   }}

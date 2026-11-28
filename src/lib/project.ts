@@ -479,9 +479,13 @@ function planParts(drawers: NamedDrawer[], setup: PrintSetup, include: ProjectSt
     const layout = computeLayout(d.drawer);
     const fit = calibrationClearance(setup, baseAt);
     if (fit) layout.binFitClearance = fit;
-    // "Just bins": the grid is there already, so it's planned whole (on a bed nothing is too big for) to be drawn, and nothing of it prints.
+    // Existing surfaces are planned whole for the view. A Skådis auto tile still
+    // gets its physical size from the real bed: the virtual bed would turn it
+    // into a 100 m board (and change every attachment's mounting surface).
     const have = !!d.drawer.haveBaseplate;
-    const gridSetup = have ? { ...base, bedW: ANY_BED, bedD: ANY_BED, maxH: ANY_BED } : base;
+    const skadis = d.drawer.skadis;
+    const autoTile = d.drawer.enclosure === 'skadis' && (skadis?.layout === 'tiles' ? !((skadis.tileSize ?? 0) > 0) : skadis?.shape === 'hex' && !((skadis.hexWidth ?? 0) > 0));
+    const gridSetup = have && !autoTile ? { ...base, bedW: ANY_BED, bedD: ANY_BED, maxH: ANY_BED } : base;
     const printBase = include.baseplate && !have;
     // A carry case, wall grid or spacer strips plan their own floor pieces and extra parts (enclosures.ts).
     const enc = planEnclosure(d, layout, gridSetup);
@@ -489,7 +493,7 @@ function planParts(drawers: NamedDrawer[], setup: PrintSetup, include: ProjectSt
     const bpo = enc?.baseplate ?? d.baseplate;
     const protrude = pieceProtrusion(bpo);
     let plan = enc?.plan ?? planBaseplate(layout, gridSetup, { protrude, skip: (p) => pieceIsVoid(layout, p) });
-    if (plan.error && !enc && !have) warn(plan.error);
+    if (plan.error && !enc && printBase) warn(plan.error);
 
     const bpH = baseplateHeight(bpo);
     const sites = connectorSites(pieceLayout, plan.pieces, bpo);
@@ -572,8 +576,8 @@ function planParts(drawers: NamedDrawer[], setup: PrintSetup, include: ProjectSt
     }
     // ---- Enclosure parts: case lid, hinge pins, handle, feet, spacer strips, wall cleat (enclosures.ts) ----
     if (enc) {
-      // One that's there already only warns about the bins in it.
-      for (const msg of have ? enc.binNotes : enc.warnings) warn(msg);
+      // A surface excluded from this print only warns about the bins in it.
+      for (const msg of printBase ? enc.warnings : enc.binNotes) warn(msg);
       for (const v of enc.views) meshes[v.meshKey] = { kind: 'enclosure', key: v.meshKey, part: v.part, view: v.view };
       const items: PackItem[] = [];
       for (const p of enc.parts) {
@@ -611,7 +615,7 @@ function planParts(drawers: NamedDrawer[], setup: PrintSetup, include: ProjectSt
         for (const o of packed.oversize) warn(`${parts[o.key].name} is larger than the print bed and was left out.`);
       }
     }
-    const steps = have ? [] : [...jointSteps(bpo, bpo.connector === 'bowtie' ? 0 : sites.length), ...(enc?.steps ?? [])];
+    const steps = printBase ? [...jointSteps(bpo, bpo.connector === 'bowtie' ? 0 : sites.length), ...(enc?.steps ?? [])] : [];
     drawerJobs.push({
       id: d.id,
       name: d.name,
@@ -1085,7 +1089,7 @@ const slug = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(
 export function assemblyMaps(job: PrintJob): Record<string, string> {
   const out: Record<string, string> = {};
   for (const d of job.drawers) {
-    if (d.haveBaseplate) continue;
+    if (!d.plateCount) continue;
     const name = job.drawers.length > 1 ? `assembly-map-${slug(d.name)}.txt` : 'assembly-map.txt';
     const head = job.drawers.length > 1 ? `${d.name}\n` : '';
     if (d.map) {

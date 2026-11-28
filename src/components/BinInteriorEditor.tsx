@@ -177,6 +177,7 @@ export function BinInteriorEditor({ binId, grid }: { binId: string; grid: GridLa
   latest.current = { info, sel, drag, editing, step };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector('[aria-modal="true"]')) return;
       if (e.key === 'Shift' || e.key === 'Alt') {
         setMods({ alt: e.altKey, shift: e.shiftKey });
         if (e.key === 'Alt') e.preventDefault();

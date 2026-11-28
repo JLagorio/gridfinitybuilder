@@ -40,7 +40,7 @@ const tiles = (o: Partial<SkadisOptions> = {}) => sanitizeSkadis({ ...NEW_SKADIS
 const board = (skadis: Partial<SkadisOptions>, attachments: PlacedAttachment[] = []): NamedDrawer => ({
   id: 'b',
   name: 'Board',
-  drawer: { ...DEFAULT_DRAWER, enclosure: 'skadis', skadis: { ...NEW_SKADIS, ...skadis }, attachments },
+  drawer: { ...DEFAULT_DRAWER, enclosure: 'skadis', skadis: { ...NEW_SKADIS, continuous: false, ...skadis }, attachments },
   baseplate: DEFAULT_BASEPLATE,
   bins: [],
 });
@@ -227,8 +227,9 @@ describe('rectangle tiles', () => {
     expect(job.warnings).toEqual([]);
   });
 
-  it('only have whole slots inside the border, on one lattice; the slots a seam cuts only where two tiles meet', () => {
+  it('keeps the legacy seam column solid when continuous slots are disabled', () => {
     const o = tiles({
+      continuous: false,
       tiles: [
         [0, 0],
         [1, 0],
@@ -309,7 +310,8 @@ describe('rectangle tiles', () => {
 // ---------------------------------------------------------------------------
 
 describe('hexagon tiles', () => {
-  const hex = (o: Partial<SkadisOptions> = {}) => tiles({ shape: 'hex', ...o });
+  // Boards saved before continuous slots keep their interchangeable, independently bordered hexagons.
+  const hex = (o: Partial<SkadisOptions> = {}) => tiles({ shape: 'hex', continuous: false, ...o });
   const three: SkadisCell[] = [
     [0, 0],
     [1, 0],

@@ -31,6 +31,18 @@ const SQ3 = Math.sqrt(3);
 
 /** A board built from tiles: rectangles of the size the bed or the pick gives, or hexagons. */
 function planTiles(o: SkadisOptions, areas: BedArea[]): SkadisPlan {
+  if (o.shape === 'hex' && o.continuous && o.layout !== 'tiles') {
+    const fit = hexCells(o, areas).filter((c) => c.fits && c.w <= o.width + EPS && c.h <= o.height + EPS);
+    if (!fit.length) return emptyPlan(o, 'The space or the bed is too small for a continuous hexagon tile.');
+    const target = o.hexWidth || o.tileSize;
+    const score = (c: HexCell) => target ? -Math.abs(c.h - target) : c.h * (1 - 2 * c.off);
+    const c = fit.reduce((a, b) => score(b) > score(a) ? b : a);
+    const tiles: SkadisCell[] = [];
+    for (let r = 0; c.h + r * c.b * o.pitch <= o.height + EPS; r++) {
+      for (let q = -Math.floor(r / 2); (2 * q + r) * c.a * o.pitch + c.w <= o.width + EPS; q++) tiles.push([q, r]);
+    }
+    return planHexTiles({ ...o, tileSize: c.h, tiles }, areas);
+  }
   if (o.shape === 'hex') return planHexTiles(o, areas);
   const { n, m, fits } = rectCells(o, areas);
   const P = o.pitch;
@@ -146,7 +158,10 @@ export function hexCells(o: SkadisOptions, areas: BedArea[]): HexCell[] {
   const P = o.pitch;
   const out: HexCell[] = [];
   for (let a = 2; a * P < 500; a++) {
-    for (const b of new Set([Math.floor(a * SQ3), Math.ceil(a * SQ3)])) {
+    const bs = o.continuous
+      ? Array.from({ length: Math.floor(a * SQ3 * 1.16) - Math.ceil(a * SQ3 * 0.84) + 1 }, (_, k) => Math.ceil(a * SQ3 * 0.84) + k)
+      : [...new Set([Math.floor(a * SQ3), Math.ceil(a * SQ3)])];
+    for (const b of bs) {
       const off = Math.abs(b / a / SQ3 - 1);
       if (off > 0.16 || (o.pattern === 'skadis' ? (a + b) & 1 : o.pattern === 'square' ? (a | b) & 1 : 0)) continue;
       const [X, R] = [a * P, (2 * b * P) / 3];
@@ -159,13 +174,13 @@ export function hexCells(o: SkadisOptions, areas: BedArea[]): HexCell[] {
           [X, -R / 2],
           [X, R / 2],
         ],
-        o.hexGap / 2,
+        (o.continuous ? 0 : o.hexGap) / 2,
       );
       const [w, h] = [r3(2 * cell[5][0]), r3(2 * cell[0][1])];
       const poly = cell.map(([x, y]) => [r3(x + w / 2), r3(y + h / 2)] as Vec2);
       const round = roundedPolygon(poly, o.corner);
       const ext = (k: 0 | 1) => Math.max(...round.map((p) => p[k])) - Math.min(...round.map((p) => p[k]));
-      out.push({ a, b, poly, w, h, off: r3(off), fits: fitsArea(ext(0), ext(1), areas) });
+      out.push({ a, b, poly, w, h, off: r3(off), fits: o.continuous ? fitsArea(w, h, areas) : fitsArea(ext(0), ext(1), areas) });
     }
   }
   return out;
@@ -197,10 +212,10 @@ function planHexTiles(o: SkadisOptions, areas: BedArea[]): SkadisPlan {
     id: i + 1,
     col: cs[i] - Math.min(...cs),
     row: rs[i] - Math.min(...rs),
-    x0: r3(x - hw / 2),
-    y0: r3(y - hh / 2),
-    x1: r3(x + hw / 2),
-    y1: r3(y + hh / 2),
+    x0: o.continuous ? r3(r3(-x0 - hw / 2) + at[i][0]) : r3(x - hw / 2),
+    y0: o.continuous ? r3(r3(-y0 - hh / 2) + at[i][1]) : r3(y - hh / 2),
+    x1: o.continuous ? r3(r3(-x0 - hw / 2) + at[i][0] + hw) : r3(x + hw / 2),
+    y1: o.continuous ? r3(r3(-y0 - hh / 2) + at[i][1] + hh) : r3(y + hh / 2),
     outer: { left: true, right: true, bottom: true, top: true },
   }));
   const grid: SkadisPlan['grid'] = { origin: [r3(-x0), r3(-y0)], q: [r3(2 * c.a * P), 0], r: [r3(c.a * P), r3(c.b * P)], at: o.tiles };
@@ -212,9 +227,9 @@ function planHexTiles(o: SkadisOptions, areas: BedArea[]): SkadisPlan {
   // (so they're all one part), hold them in line: a part across the two finds its slots. They need room clear of the slots.
   if (o.join === 'none') return plan;
   const need = SKADIS.plate.size / 2 + SKADIS.plate.gap - o.hexGap / 2 + 1.2;
-  if (!platesFit(o.thickness) || o.border < need - EPS) {
+  if (!platesFit(o.thickness) || (!o.continuous && o.border < need - EPS)) {
     plan.warnings.push(
-      o.border < need - EPS
+      !o.continuous && o.border < need - EPS
         ? `Joint plates need a ${Math.ceil(need * 10) / 10} mm border: the hexagons aren’t joined.`
         : `A ${o.thickness} mm board is too thin for joint plates: the hexagons aren’t joined.`,
     );
@@ -225,6 +240,25 @@ function planHexTiles(o: SkadisOptions, areas: BedArea[]): SkadisPlan {
   plan.joints = o.tiles.flatMap(([q, r], i) =>
     there.has(`${q + 1},${r}`) ? [{ kind: 'plate' as const, x: r3(centres[i][0] + (hw + o.hexGap) / 2), y: centres[i][1], seam: 'x' as const }] : [],
   );
+  if (o.continuous) {
+    const half = SKADIS.plate.size / 2 + SKADIS.plate.gap;
+    const a = (o.slotL - o.slotW) / 2;
+    const clear = (x: number, y: number) => plan.hex!.usable!.every(([sx, sy]) =>
+      Math.hypot(Math.max(0, Math.abs(sx - x) - half), Math.max(0, Math.abs(sy - y) - half - a)) - o.slotW / 2 >= o.chamfer + 1.2 - EPS,
+    ) && plan.mounts.every((m) => Math.hypot(Math.max(0, Math.abs(m.x - x) - half), Math.max(0, Math.abs(m.y - y) - half)) >= Math.max(SKADIS.post.r0, SKADIS.spacer.d / 2, o.screw) + 1.2);
+    const joints = plan.joints.flatMap((j) => {
+      const offset = [0, o.pitch, -o.pitch, o.pitch / 2, -o.pitch / 2, 2 * o.pitch, -2 * o.pitch]
+        .find((dy) => Math.abs(dy) + half + 1.2 <= hh / 4 + EPS && clear(j.x, j.y + dy));
+      return offset === undefined ? [] : [{ ...j, y: r3(j.y + offset) }];
+    });
+    if (joints.length < plan.joints.length) plan.warnings.push('Some joint plates have no room clear of the continuous slots and were omitted. Mount those tiles independently.');
+    plan.joints = joints;
+    plan.hex!.tilePockets = plan.tiles.map((t) => joints.flatMap((j) =>
+      j.x >= t.x0 - o.hexGap - EPS && j.x <= t.x1 + o.hexGap + EPS && j.y > t.y0 && j.y < t.y1
+        ? [[r3(j.x - t.x0), r3(j.y - t.y0)] as Vec2]
+        : [],
+    ));
+  }
   return plan;
 }
 

@@ -24,6 +24,7 @@ import { cleanFillList, mergeBins, type NewBin } from '../lib/autofill/apply';
 import { NO_PRINTS, cleanPrinted, type PrintedRecord } from '../lib/printed';
 import { cleanExternal, cleanExternalOpts, patchExternalOpts } from '../lib/external';
 import { cleanWall, type WallPlan } from '../lib/wallPlanner/data';
+import { isGridBoard } from '../lib/gridBoards';
 
 export type Tab = 'drawer' | 'bins' | 'print';
 /** Bins tab, left pane: the drawer grid, the selected bin's compartment editor, or its tool cutouts. */
@@ -47,7 +48,7 @@ export interface UIState {
   plate: number;
   /** Bins tab, left pane (see BinPane). */
   binPane: BinPane;
-  /** A Skådis board's selected attachment (lib/wall), on its Attachments tab: the primary, the one its panel edits. */
+  /** A board's selected attachment (lib/wall), on its Attachments tab: the primary, the one its panel edits. */
   selectedAttachment?: string | null;
   /** Every selected attachment; like `selectedBinIds`, only counts while it contains `selectedAttachment` (see attachmentSelection). */
   selectedAttachments?: string[];
@@ -70,8 +71,8 @@ export interface DrawerDoc extends NamedDrawer {
 }
 
 /**
- * Which drawers the print tab exports. 'selected': just the bins selected in
- * the active drawer (and their lids, inserts, …), without its baseplate. The
+ * Which drawers the print tab exports. 'selected': just the bins or board
+ * attachments selected in the active drawer (with their companion parts), without its baseplate. The
  * selection isn't saved, so neither is 'selected' (it opens as 'active').
  */
 export type PrintScope = 'active' | 'all' | 'pick' | 'selected';
@@ -210,6 +211,11 @@ export function attachmentSelection(ui: Pick<UIState, 'selectedAttachment' | 'se
   return ui.selectedAttachments?.includes(p) ? [p, ...ui.selectedAttachments.filter((id) => id !== p)] : [p];
 }
 
+/** The selected printable objects for the active system: board attachments or Gridfinity bins. */
+export function selectedPrintIds(state: Pick<Store, 'drawer' | 'ui'>): string[] {
+  return state.drawer.enclosure === 'skadis' || isGridBoard(state.drawer.enclosure) ? attachmentSelection(state.ui) : selectedIds(state.ui);
+}
+
 const DEFAULT_UI: UIState = {
   tab: 'drawer',
   selectedBinId: null,
@@ -304,15 +310,18 @@ export function activeDrawer(s: Store): DrawerDoc {
 
 /**
  * The drawers the print tab should export, in workspace order. With the
- * 'selected' scope, the active drawer with just its selected bins, planned
- * like a bins-only drawer (haveBaseplate) so no baseplate prints.
+ * 'selected' scope, the active drawer with just its selected bins or attachments,
+ * planned with haveBaseplate so neither board tiles nor their connectors print.
  */
 export function printDrawers(s: Store): DrawerDoc[] {
   const all = allDrawers(s);
   if (s.printScope === 'all') return all;
   if (s.printScope === 'selected') {
     const doc = all.find((d) => d.id === s.activeDrawerId) ?? all[0];
-    const ids = new Set(selectedIds(s.ui));
+    const ids = new Set(selectedPrintIds(s));
+    if (doc.drawer.enclosure === 'skadis' || isGridBoard(doc.drawer.enclosure)) {
+      return [{ ...doc, drawer: { ...doc.drawer, haveBaseplate: true, attachments: (doc.drawer.attachments ?? []).filter((a) => ids.has(a.id)) }, bins: [] }];
+    }
     return [{ ...doc, drawer: { ...doc.drawer, haveBaseplate: true }, bins: doc.bins.filter((b) => ids.has(b.id)) }];
   }
   if (s.printScope === 'pick') {

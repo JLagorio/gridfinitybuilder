@@ -30,6 +30,8 @@ export interface PlacedAttachment {
   name?: string;
   /** Multi-colour: its own filament slot (1-based); unset: the role's. */
   colour?: number;
+  /** Allow its front-view footprint to overlap others. Does not change mounting validity or physical depth. */
+  allowOverlap?: boolean;
   // Options every kind has (plan.ts plans them, WallPanel edits them above the kind's own):
   /** Lock keys: a printed key pushed into the slot above each hook, so the part can't lift off (parts with hooks). */
   lock?: boolean;

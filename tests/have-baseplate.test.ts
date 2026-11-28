@@ -389,6 +389,16 @@ describe('why a job has nothing to print', () => {
   it('a layout is the same with the flag (bins sit on the same cells)', () => {
     expect(computeLayout({ ...DEFAULT_DRAWER, haveBaseplate: true })).toEqual(computeLayout(DEFAULT_DRAWER));
   });
+
+  it.each(['skadis', 'opengrid', 'multiboard'] as const)('explains standalone %s bins using the Attachments tab', (enclosure) => {
+    const board = { ...own, drawer: { ...own.drawer, enclosure } };
+    expect(nothingToPrint({ ...base, drawers: [board] })).toMatch(/no bins or attachments yet: add some on the Attachments tab/);
+    expect(nothingToPrint({ ...base, drawers: [board], selected: true })).toMatch(/no bins or attachments are selected.*Attachments tab/);
+    const withBin = { ...board, drawer: { ...board.drawer, attachments: [{ id: 'bin', type: 'bin', x: 0, y: 0, opts: {} }] } };
+    // An actual board bin that did not fit should not be described as an empty Gridfinity drawer.
+    expect(nothingToPrint({ ...base, drawers: [withBin] })).toMatch(/fits the printer/);
+    expect(notPrintedNote(board.drawer)).toMatch(/board not printed/);
+  });
 });
 
 describe('settings search', () => {

@@ -37,7 +37,7 @@ export const SKADIS_INDEX: FindEntry[] = [
       {
         id: 'skadis-shape',
         title: 'Tiles',
-        words: ['tile', 'tiles', 'rectangle', 'square', 'hexagon', 'hex', 'honeycomb', 'split', 'seam', 'pieces', 'shape'],
+        words: ['tile', 'tiles', 'rectangle', 'square', 'hexagon', 'hex', 'honeycomb', 'split', 'seam', 'pieces', 'shape', 'continuous insert grid'],
       },
       { id: 'skadis-hex', title: 'Hexagon size', when: 'with hexagon tiles', words: ['hexagon', 'hex', 'size', 'width', 'gap', 'spacing', 'corner to corner'] },
       {

@@ -162,9 +162,13 @@ export function placeAttachments(
     );
   });
   warnings.unshift(...misfits);
+  // Intentional front-view overlays waive only pair footprint warnings, never mount or frame checks.
+  const overlays = new Set(list.filter((a) => a.allowOverlap === true).map((a) => a.id));
   // Two in the same place (lock keys included).
   for (let i = 0; i < placed.length; i++)
-    for (let j = i + 1; j < placed.length; j++) if (overlaps(boxes[i], boxes[j])) warnings.push(`${placed[i].name} and ${placed[j].name} overlap.`);
+    for (let j = i + 1; j < placed.length; j++)
+      if (!overlays.has(placed[i].id) && !overlays.has(placed[j].id) && overlaps(boxes[i], boxes[j]))
+        warnings.push(`${placed[i].name} and ${placed[j].name} overlap.`);
   // A frame's rim stands proud of the front round the edge.
   const r = board.rim ?? 0;
   placed.forEach((p, i) => {

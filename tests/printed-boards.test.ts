@@ -147,8 +147,8 @@ describe('the tiles', () => {
       [0, 1],
     ];
     const atts = [att('a', 'hook', 120, 120)];
-    const rec = printed(tiles(cells, { shape: 'hex' }, atts));
-    const job = plan(tiles(cells, { shape: 'hex' }, atts));
+    const rec = printed(tiles(cells, { shape: 'hex', continuous: false }, atts));
+    const job = plan(tiles(cells, { shape: 'hex', continuous: false }, atts));
     expect(new Set(fps(job, 'piece:')).size).toBe(1);
     expect(rec.counts[fingerprint(job.parts['piece:1'].meshKey)]).toBe(3);
     // Added anywhere round them: one hexagon, and a joint plate if it has a neighbour to its right or left.
@@ -157,10 +157,18 @@ describe('the tiles', () => {
       [1, 1],
       [-1, 2],
     ] as SkadisCell[]) {
-      const again = reprint(rec, tiles([...cells, c], { shape: 'hex' }, atts));
+      const again = reprint(rec, tiles([...cells, c], { shape: 'hex', continuous: false }, atts));
       expect(again.filter((k) => k.startsWith('piece:'))).toHaveLength(1);
       expect(again.filter((k) => !k.startsWith('piece:') && !k.startsWith('jointplate:'))).toEqual([]);
     }
+  });
+
+  it('adding a continuous hexagon marks the neighbour with newly opened seam slots for reprinting', () => {
+    const original = tiles([[0, 0]], { shape: 'hex', continuous: true, tileSize: 160 });
+    const rec = printed(original);
+    const again = reprint(rec, tiles([[0, 0], [1, 0]], { shape: 'hex', continuous: true, tileSize: 160 }));
+    expect(again).toContain('piece:1');
+    expect(again).toContain('piece:2');
   });
 
   it('a rectangle added prints it and the tiles it joins: their edge takes its joint', () => {

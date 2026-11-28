@@ -2,10 +2,12 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { gridfitServiceWorker } from './scripts/pwa.ts';
 import { preloadSavedTab } from './scripts/preload.ts';
+import { gridfitDownloads } from './scripts/downloads.ts';
 
 export default defineConfig({
   plugins: [
     react(),
+    gridfitDownloads(),
     // The service worker for offline use is written from the build output (production builds only).
     gridfitServiceWorker(),
     // A returning visitor's saved tab (state/store.ts) gets its code-split panel preloaded (scripts/preload.ts).

@@ -1,0 +1,43 @@
+/* Selection details stay visible independently of the parts catalog's scroll. */
+.unit-inspector {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 340px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-top: 54px;
+  background: var(--panel);
+  border-left: 1px solid var(--border);
+  z-index: 8;
+  padding-bottom: 24px;
+}
+.unit-inspector-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+.unit-inspector-head button { padding: 2px 8px; font-size: 20px; }
+.unit-inspector .wall-actions { flex-wrap: wrap; }
+.unit-inspector .section { min-width: 0; }
+.unit-facts { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; margin: 0 0 16px; font-size: 12px; }
+.unit-facts dt { color: var(--muted); }
+.unit-facts dd { margin: 0; text-align: right; }
+.has-unit-inspector > .split { right: 340px; }
+@media (max-width: 1350px) and (min-width: 761px) {
+  .has-unit-inspector > .split { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr); }
+  .has-unit-inspector > .split > .pane-3d { display: none; }
+}
+@media (max-width: 760px) {
+  .body:has(.unit-inspector) > .sidebar { display: none; }
+  .unit-inspector { width: 100%; top: 46%; border-left: 0; border-top: 1px solid var(--border); }
+  .has-unit-inspector > .split { right: 0; bottom: 54%; }
+  .has-unit-inspector > .toast { display: none; }
+}

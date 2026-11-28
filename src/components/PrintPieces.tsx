@@ -60,7 +60,7 @@ export function PrintPieces({ job, busy, download }: { job: PrintJob; busy: bool
               </div>
             </div>;
           })}
-          {!matches.length && <p className="muted small">{keys.length ? 'No pieces match.' : 'No printable pieces in this scope. Check the drawers and Baseplate / Bins switches.'}</p>}
+          {!matches.length && <p className="muted small">{keys.length ? 'No pieces match.' : 'No printable pieces in this scope. Check the drawers and the switches under Export.'}</p>}
         </div>
         {matches.length > limit && <button onClick={() => setLimit(limit + 100)}>Show more ({matches.length - limit} remaining)</button>}
         {selected.length > 0 && <div className="button-row">

@@ -17,6 +17,7 @@ import { DrawerSwitcher } from './components/DrawerSwitcher';
 import { HistoryButtons } from './components/HistoryButtons';
 import { ShortcutsHelp } from './components/ShortcutsHelp';
 import { ProjectsMenu } from './components/ProjectsMenu';
+import { DownloadNotice } from './components/DownloadNotice';
 import { FindBox } from './components/FindBox';
 import { useOpenSharedProject } from './components/ShareLink';
 import { Segmented } from './components/fields';
@@ -45,6 +46,7 @@ import type { Vec2 } from './lib/geometry/kernel';
 import { useCoarsePointer } from './components/touch';
 import { useWallView } from './state/wallView';
 import './components/workflow.css';
+import './components/unitInspector.css';
 
 // The first screen is the drawer panel, the bin grid and the 3D view; the rest loads on first use (components/lazy.tsx).
 // index.html preloads the panel of the tab saved with the project (scripts/preload.ts).
@@ -64,6 +66,7 @@ const loadWall = once(() => import('./components/WallPanel'));
 const loadWallEditor = once(() => import('./components/WallEditor'));
 const WallPanel = lazyNamed(loadWall, 'WallPanel');
 const WallEditor = lazyNamed(loadWallEditor, 'WallEditor');
+const BoardInspector = lazyNamed(() => import('./components/BoardInspector'), 'BoardInspector');
 // Editing attachments (one undo step each): with the Attachments tab, for a drop in the 3D view.
 const loadWallEdits = once(() => import('./state/wall'));
 // openGrid and Multiboard boards (lib/gridBoards.ts): their tab's panel and the Attachments tab's note.
@@ -132,6 +135,7 @@ function drawerScene(
     const at = enc?.pieceAt[p.id] ?? [p.x0, p.y0, 0];
     return {
       id: part.key,
+      ...(enc?.wall ? { pickable: true } : {}),
       meshKey: part.meshKey,
       x: at[0] + p.col * gap,
       y: at[1] + p.row * gap,
@@ -468,6 +472,18 @@ export default function App() {
   const wall = board || gridBoard ? viewJob.drawers[0]?.enclosure?.wall : undefined;
   // A board built from tiles: where they are (geometry/skadis.ts SkadisPlan.grid).
   const tileGrid = board ? viewJob.drawers[0]?.enclosure?.info.skadis?.grid : undefined;
+  const [tileSelection, setTileSelection] = useState<{ drawer: string; id: string } | null>(null);
+  const selectedTile = tileSelection?.drawer === state.activeDrawerId && !attachmentSelection(ui).length
+    && viewJob.drawers[0]?.plan.pieces.some((p) => String(p.id) === tileSelection.id) ? tileSelection.id : null;
+  const selectTile = (id: string | null) => {
+    setTileSelection(id ? { drawer: state.activeDrawerId, id } : null);
+    if (id) state.setUI({ selectedAttachment: null, selectedAttachments: [] });
+  };
+  useEffect(() => {
+    if (ui.selectedAttachment) setTileSelection(null);
+  }, [ui.selectedAttachment]);
+  const selectedWallAttachments = attachmentSelection(ui).filter((id) => wall?.placed.some((p) => p.id === id));
+  const showInspector = !!wall && ui.tab !== 'print' && (!!selectedTile || selectedWallAttachments.length > 0);
   const wallKeys = useMemo(() => (wall ? slotKeys(wall.board.slots) : null), [wall?.board.slots]);
   // Where the anchor is from the pointer, from the press on, and the selected parts that move with it.
   const grab = useRef<{ id: string; at: Vec2; group: string[] } | null>(null);
@@ -526,14 +542,21 @@ export default function App() {
   const viewer = (
     <ErrorBoundary scope="The 3D view" compact>
       <Viewer
-        items={scene.items}
+        items={wall && ui.tab !== 'print' ? scene.items.map((it) => it.id.startsWith('piece:')
+          ? { ...it, selected: it.id === `piece:${selectedTile}` } : it) : scene.items}
         beds={scene.beds}
         outline={scene.outline}
         fitKey={focusing ? `focus-${ui.selectedBinId}-${scene.fitKey}` : scene.fitKey}
         fitIds={focusing ? [ui.selectedBinId!] : undefined}
         legend={legend}
         onPick={
-          ui.tab === 'bins' ? (id) => state.setUI(board ? { selectedAttachment: id, selectedAttachments: id ? [id] : [] } : { selectedBinId: id }) : undefined
+          wall && ui.tab !== 'print' ? (id) => {
+            if (id?.startsWith('piece:')) selectTile(id.slice(6));
+            else {
+              selectTile(null);
+              state.setUI({ selectedAttachment: id, selectedAttachments: id ? [id] : [] });
+            }
+          } : ui.tab === 'bins' ? (id) => state.setUI({ selectedBinId: id }) : undefined
         }
         drag={drag}
         hint={
@@ -670,7 +693,7 @@ export default function App() {
           {ui.tab === 'bins' &&
             (board || gridBoard ? (
               <LazyPart scope="The Attachments panel">
-                <WallPanel job={viewJob} />
+                <WallPanel job={viewJob} mode="catalog" />
               </LazyPart>
             ) : (
               <LazyPart scope="The Bins panel">
@@ -683,7 +706,7 @@ export default function App() {
             </LazyPart>
           )}
         </aside>
-        <main className={`main main-${ui.tab}`}>
+        <main className={`main main-${ui.tab}${showInspector ? ' has-unit-inspector' : ''}`}>
           {ui.tab === 'bins' && (board || gridBoard) ? (
             <div className="split">
               <div className="pane pane-2d">
@@ -692,7 +715,7 @@ export default function App() {
                 </div>
                 {viewJob.drawers[0]?.enclosure?.wall && (
                   <LazyPart scope="The board editor">
-                    <WallEditor board={viewJob.drawers[0].enclosure.wall.board} placed={viewJob.drawers[0].enclosure.wall.placed} job={viewJob} />
+                    <WallEditor board={viewJob.drawers[0].enclosure.wall.board} placed={viewJob.drawers[0].enclosure.wall.placed} job={viewJob} selectedTile={selectedTile} onSelectTile={selectTile} />
                   </LazyPart>
                 )}
               </div>
@@ -733,7 +756,7 @@ export default function App() {
             <div className="split">
               <div className="pane pane-2d">
                 <LazyPart scope="The board's tiles">
-                  <BoardTiles grid={tileGrid} board={wall.board} placed={wall.placed} hex={boardInfo?.shape === 'hex'} job={viewJob} />
+                  <BoardTiles grid={tileGrid} board={wall.board} placed={wall.placed} hex={boardInfo?.shape === 'hex'} job={viewJob} selectedTile={selectedTile} onSelectTile={selectTile} />
                 </LazyPart>
               </div>
               <div className="pane pane-3d">{viewer}</div>
@@ -741,12 +764,21 @@ export default function App() {
           ) : (
             viewer
           )}
+          {showInspector && <aside className="unit-inspector" aria-label="Selected unit details" key={`${state.activeDrawerId}:${selectedTile ?? selectedWallAttachments.join(',')}`}>
+            <div className="unit-inspector-head"><strong>{selectedTile ? 'Board piece details' : 'Attachment details'}</strong>
+              <button aria-label="Close details" onClick={() => { selectTile(null); state.setUI({ selectedAttachment: null, selectedAttachments: [] }); }}>×</button>
+            </div>
+            <LazyPart scope="Selected unit details">
+              {selectedTile ? <BoardInspector job={viewJob} tileId={selectedTile} onClose={() => selectTile(null)} /> : <WallPanel job={viewJob} mode="inspector" />}
+            </LazyPart>
+          </aside>}
           {viewJob.warnings.length > 0 && ui.tab !== 'print' && (
             <div className="toast">{viewJob.warnings[0]}</div>
           )}
         </main>
       </div>
       <PhoneNav />
+      <DownloadNotice />
     </div>
   );
 }

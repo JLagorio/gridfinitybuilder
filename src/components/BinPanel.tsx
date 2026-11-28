@@ -40,6 +40,7 @@ import { ExternalBinButtons, ExternalBinPanel } from './ExternalBinPanel';
 import { externalKind, externalSize } from '../lib/external';
 import { isVaseBin } from '../lib/geometry/containers/vase';
 import { HeldOn } from './WallHolds';
+import { printBins } from '../state/printPieces';
 
 type FieldProps = { opts: BinOptions; onChange: (p: Partial<BinOptions>) => void };
 
@@ -243,7 +244,6 @@ export function BinPanel({ job }: { job: PrintJob }) {
   const fillEmpty = useStore((s) => s.fillEmpty);
   const clearBins = useStore((s) => s.clearBins);
   const setUI = useStore((s) => s.setUI);
-  const setPrintScope = useStore((s) => s.setPrintScope);
   const templates = useStore((s) => s.templates.length);
   const tools = useStore((s) => s.tools.length);
   const [sizeError, setSizeError] = useState<string | null>(null);
@@ -517,10 +517,7 @@ export function BinPanel({ job }: { job: PrintJob }) {
               </button>
               {/* Print plates with just these bins (and their lids, inserts), no baseplate. */}
               <button
-                onClick={() => {
-                  setPrintScope('selected');
-                  setUI({ tab: 'print' });
-                }}
+                onClick={() => printBins(selIds)}
                 title="Open Print plates with just the selected bins, without the baseplate"
               >
                 {many ? `Print these ${selIds.length}` : 'Print just this'}
