@@ -138,6 +138,48 @@ describe('group editing', () => {
     resizeBin(a, { x: 0, y: 0, w: 3, d: 2 });
     expect(at(a)).toEqual([0, 0, 3, 2]);
   });
+
+  it('keeps a selected dispenser at its physical size and blocks the entire group from a short edge cell', () => {
+    s().setDrawer({ mode: 'drawer', width: 231.5, depth: 168.5, fill: 'half', alignX: 0, alignY: 0 });
+    useStore.setState({ bins: [
+      { id: 'bag', x: 0, y: 0, opts: { ...DEFAULT_BIN, container: 'bagDispenser', unitsX: 5, unitsY: 2 } },
+      { id: 'other', x: 0, y: 2, opts: { ...DEFAULT_BIN, unitsX: 1, unitsY: 1 } },
+    ] });
+    expect(moveBins(['bag', 'other'], 1, 0)).toBe(false);
+    expect(at('other')).toEqual([0, 2, 1, 1]);
+    resizeBin('bag', { x: 0, y: 0, w: 4, d: 2 });
+    expect(at('bag')).toEqual([0, 0, 5, 2]);
+    expect(moveBins(['bag', 'other'], 0, 1)).toBe(true);
+  });
+
+  it('skips a preferred short edge cell when pasting or duplicating a dispenser', () => {
+    s().setDrawer({ mode: 'drawer', width: 399.5, depth: 168.5, fill: 'half', alignX: 0, alignY: 0 });
+    useStore.setState({ bins: [{ id: 'bag', x: 0, y: 0, opts: { ...DEFAULT_BIN, container: 'bagDispenser', unitsX: 5, unitsY: 2 } }] });
+    selectBins(['bag']);
+    copySelection();
+    const [pasted] = pasteClipboard([5, 0]);
+    expect(at(pasted)).toEqual([0, 2, 5, 2]);
+    removeSelection();
+    selectBins(['bag']);
+    const [copy] = duplicateSelection();
+    expect(at(copy)).toEqual([0, 2, 5, 2]);
+    expect(pasteClipboard([5, 0])).toEqual([]);
+  });
+
+  it('pastes a bag group at its original physical size and spacing after a grid change', () => {
+    s().setDrawer({ mode: 'grid', gridX: 8, gridY: 6 });
+    useStore.setState({ bins: [
+      { id: 'bag', x: 0, y: 0, opts: { ...DEFAULT_BIN, container: 'bagDispenser', unitsX: 5, unitsY: 2 } },
+      { id: 'other', x: 5, y: 1, opts: { ...DEFAULT_BIN, unitsX: 1, unitsY: 1 } },
+    ] });
+    selectBins(['bag', 'other']);
+    copySelection();
+    s().setHalfGrid(true);
+    expect(pasteClipboard([0, 4]).map(at)).toEqual([[0, 4, 10, 4], [10, 6, 2, 2]]);
+    copySelection();
+    s().setHalfGrid(false);
+    expect(pasteClipboard([0, 4]).map(at)).toEqual([[0, 4, 5, 2], [5, 5, 1, 1]]);
+  });
 });
 
 describe('resize helpers', () => {

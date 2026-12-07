@@ -21,7 +21,7 @@
 import { binCellsAt, type PlacedBin } from './project';
 import { canPlace, newId, rectsOverlap, withBlocked, type CellRect } from './bins';
 import { MAX_BIN_UNITS, clipFits, findSpot, groupBounds, type ClipBin } from './binLayout';
-import { shrinkToBed, type Beds } from './bedfit';
+import { bedProblem, shrinkToBed, type Beds } from './bedfit';
 import { DEFAULT_BIN, MIN_HEIGHT_UNITS, binInnerSize, binLabel, binSize, binTotalHeight, sanitizeBin, type BinOptions } from './geometry/bin';
 import { binBodyHeight } from './geometry/variants';
 import { GRID, HEIGHT_UNIT } from './geometry/spec';
@@ -260,7 +260,8 @@ export function entrySummary(e: Pick<LibraryEntry, 'bins' | 'half'>): string {
   if (e.bins.length === 1) {
     const o = sanitizeBin({ ...DEFAULT_BIN, ...e.bins[0].opts });
     const c = activeContainer(o);
-    return `${u(o.unitsX)} × ${u(o.unitsY)} u · ${c ? `${c.def.label.toLowerCase()} · ${o.heightUnits}u` : templateSummary(o)}${grid}`;
+    const summary = c && c.def.kind !== 'bagDispenser' ? `${c.def.label.toLowerCase()} · ${o.heightUnits}u` : templateSummary(o);
+    return `${u(o.unitsX)} × ${u(o.unitsY)} u · ${summary}${grid}`;
   }
   const g = groupBounds(e.bins.map((b) => ({ x: b.dx, y: b.dy, opts: b.opts })));
   const stacked = e.bins.some((b) => b.on !== undefined) ? ' · stacked' : '';
@@ -559,11 +560,11 @@ export function planPlacement(e: LibraryEntry, t: PlaceTarget, prefer?: [number,
   const taken = withBlocked([...t.bins], t.layout.mask);
   const clip: ClipBin[] = bins.map(({ dx, dy, opts }) => ({ dx, dy, opts }));
   const floor = bins.filter((b) => b.on === undefined);
-  const fits = (x: number, y: number) => clipFits(taken, clip, x, y, nx, ny);
+  const fits = (x: number, y: number) => clipFits(taken, clip, x, y, t.layout);
   const full = (x: number, y: number) => floor.every((b) => onFullCells(t.layout, { x: x + b.dx, y: y + b.dy, w: b.opts.unitsX, d: b.opts.unitsY }));
   let at: [number, number] | null = prefer && fits(prefer[0], prefer[1]) ? [prefer[0], prefer[1]] : null;
   for (let y = 0; !at && y < ny; y++) for (let x = 0; !at && x < nx; x++) if (fits(x, y) && full(x, y)) at = [x, y];
-  at ??= findSpot(taken, clip, nx, ny);
+  at ??= findSpot(taken, clip, t.layout);
   if (!at) {
     const g = groupBounds(floor.map((b) => ({ x: b.dx, y: b.dy, opts: b.opts })));
     const u = (n: number) => (t.layout.halfGrid ? n / 2 : n);
@@ -583,6 +584,11 @@ export function planPlacement(e: LibraryEntry, t: PlaceTarget, prefer?: [number,
     return fit;
   });
   placed = alignStacks(placed);
+  for (const b of placed) {
+    if (b.opts.container !== 'bagDispenser') continue;
+    const problem = bedProblem(b.opts, binCellsAt(t.layout, b), t.bed);
+    if (problem) return { error: problem };
+  }
   placed = placed.map((b, i) => fitInside(b, savedSize(src[i], !!e.half), t.layout, notes));
   placed = fitRoom(t.layout, placed, t.room ?? Infinity, notes);
   // Nothing it found overlaps (the checks above only ever made bins smaller).

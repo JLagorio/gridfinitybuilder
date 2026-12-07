@@ -52,7 +52,7 @@ export function addExternal(n: NewExternal): { id: string; turned?: boolean; err
   const s = state();
   const layout = computeLayout(s.drawer);
   const taken = withBlocked(s.bins, layout.mask);
-  const spot = (w: number, d: number) => findSpot(taken, [{ dx: 0, dy: 0, opts: { ...s.newBin, unitsX: w, unitsY: d } }], layout.nx, layout.ny, n.at ? [n.at] : []);
+  const spot = (w: number, d: number) => findSpot(taken, [{ dx: 0, dy: 0, opts: externalOpts({ unitsX: w, unitsY: d }) }], layout, n.at ? [n.at] : []);
   let turned = false;
   let at = spot(n.unitsX, n.unitsY);
   let m = n;

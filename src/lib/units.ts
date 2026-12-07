@@ -37,6 +37,8 @@ export function parseLength(input: string, defaultUnit: Units = 'mm'): number | 
     return inch === null ? null : feet + inch;
   }
 
+  // A tape measurement may put the inch mark before the fraction: 4" 3/8 = 4 3/8".
+  s = s.replace(/^(\d+)\s*"\s*(\d+\s*\/\s*\d+)$/, '$1 $2"');
   // A whole number and its fraction need a space or dash between them ("11/64" is not 1 1/64).
   const m = s.match(/^(\d+(?:\.\d+)?)?(?:(?:^|\s+|\s*-\s*)(\d+)\s*\/\s*(\d+))?\s*(mm|cm|m|in|inch|inches|")?$/);
   if (!m || (!m[1] && !m[2])) return null;
@@ -113,7 +115,7 @@ export function formatBoth(mm: number, units: Units, o: FormatOptions = {}): str
 
 /** Text to put in an editable field: no unit symbol, inches as a fraction. */
 export function lengthFieldText(mm: number, units: Units, precision: InchPrecision = DEFAULT_INCH_PRECISION): string {
-  if (units === 'mm') return trim(mm, 2);
+  if (units === 'mm') return trim(mm, 3);
   // Exact fractions read better; fall back to decimals when the fraction would be rounded.
   return isRounded(mm, precision) ? trim(mm / MM_PER_IN, 4) : formatLength(mm, 'in', { unit: false, precision });
 }

@@ -47,6 +47,13 @@ export function TemplatesSection() {
   const selected = bins.filter((b) => selIds.includes(b.id));
   const primary = selected.find((b) => b.id === selIds[0]);
   const source = primary?.opts ?? newBin;
+  const [notice, setNotice] = useState('');
+  const useNew = (id: string) => setNotice(applyTemplateToNew(id) ?? '');
+  const apply = (id: string) => {
+    if (!selected.length) { useNew(id); return; }
+    const skipped = applyTemplateToBins(id, selIds)?.incompatible;
+    setNotice(skipped ? `The dispenser needs its reference footprint on full-size cells and a printer that fits its parts. Skipped ${skipped} selected bin${skipped === 1 ? '' : 's'}.` : '');
+  };
 
   const save = () => {
     // Applying a template keeps each bin's size, so the suggested name leaves it out.
@@ -75,16 +82,16 @@ export function TemplatesSection() {
               </span>
               <button
                 className="link"
-                onClick={() => (selected.length ? applyTemplateToBins(t.id, selIds) : applyTemplateToNew(t.id))}
-                title={`Apply to ${target} (size stays the same)`}
+                onClick={() => apply(t.id)}
+                title={t.opts.container === 'bagDispenser' && !selected.length ? 'Place this dispenser in a free space' : `Apply to ${target} (size stays the same)`}
               >
-                Apply
+                {t.opts.container === 'bagDispenser' && !selected.length ? 'Place dispenser' : 'Apply'}
               </button>
               <span className="template-summary">{templateSummary(sanitizeBin({ ...DEFAULT_BIN, ...t.opts }))}</span>
               <span className="template-actions">
                 {selected.length > 0 && (
-                  <button className="link" onClick={() => applyTemplateToNew(t.id)}>
-                    Use for new bins
+                  <button className="link" onClick={() => useNew(t.id)}>
+                    {t.opts.container === 'bagDispenser' ? 'Place dispenser' : 'Use for new bins'}
                   </button>
                 )}
                 <button
@@ -107,6 +114,7 @@ export function TemplatesSection() {
         <p className="muted small">Save a bin’s settings to reuse them in any drawer. Apply one to the selected bins, or to new bins when nothing is selected.</p>
       )}
       {templates.length > 0 && <p className="field-hint">Apply goes to {target}.</p>}
+      {notice && <p role="status" className="field-hint">{notice}</p>}
       <p className="field-hint">Templates are saved with this project and change bins that are already there. To keep a whole bin for every project, use Save to My bins.</p>
     </Section>
   );

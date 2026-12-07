@@ -295,6 +295,9 @@ button.wide {
 .sample-row > button.link {
   margin-bottom: 9px;
 }
+.drawer-measurements button + button {
+  margin-inline-start: 0.5em;
+}
 .summary dl .dl-row {
   display: contents;
 }

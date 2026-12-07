@@ -176,6 +176,12 @@ export function binSize(o: Pick<BinOptions, 'unitsX' | 'unitsY'>, cells?: Partia
   return { w: sum(c.x) - (GRID - BASE_TOP) + st.left + st.right, d: sum(c.y) - (GRID - BASE_TOP) + st.front + st.back };
 }
 
+/** Footprint of the primary printed piece. A split container still occupies the full binSize in the drawer. */
+export function binPrintSize(o: BinOptions, cells?: Partial<BinCells> | null) {
+  const c = activeContainer(o);
+  return c?.def.bodyPrintSize?.(o, c.opts, binCells(o, cells)) ?? binSize(o, cells);
+}
+
 /** Magnet / screw hole sites, bin-centered, as buildBin cuts them. */
 export function binHoleSites(o: Pick<BinOptions, 'unitsX' | 'unitsY' | 'holes' | 'holeCorners' | 'base'>, cellsIn?: Partial<BinCells> | null) {
   if (o.base === 'flat' || o.holes === 'none') return [];
@@ -227,7 +233,7 @@ export function binKey(o: BinOptions, cells?: Partial<BinCells> | null): string 
 
 /** "3×2×4u …". On a half grid (`cells.half`) the footprint is given in 42 mm units: 1.5×1. */
 export function binLabel(o: BinOptions, cells?: Partial<BinCells> | null): string {
-  const h = o.heightMode && o.heightMode !== 'units' ? `${Math.round(binTotalHeight(o) * 10) / 10}mm` : `${o.heightUnits}u`;
+  const h = o.container === 'bagDispenser' || (o.heightMode && o.heightMode !== 'units') ? `${Math.round(binTotalHeight(o) * 10) / 10}mm` : `${o.heightUnits}u`;
   const u = (n: number) => (cells?.half ? n / 2 : n);
   const parts = [`${u(o.unitsX)}×${u(o.unitsY)}×${h}`];
   const c = activeContainer(o);

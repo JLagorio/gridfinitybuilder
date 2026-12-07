@@ -7,6 +7,7 @@ import { LabelTextField } from './LabelFields';
 import { binCellsAt } from '../lib/project';
 import {
   MIN_GAP,
+  MAX_WALLS,
   PRESETS,
   compartmentByKey,
   distributeEvenly,
@@ -19,6 +20,7 @@ import {
   setWallProps,
   splitByMinSize,
   splitCompartment,
+  splitFitted,
   wallGaps,
   type DividerLayout,
   type Orient,
@@ -26,6 +28,7 @@ import {
   type SplitResult,
 } from '../lib/dividers';
 import { LengthInput, Segmented, Slider, Stepper, Toggle } from './fields';
+import { lengthFieldText, parseLength } from '../lib/units';
 import { Find } from './findContext';
 import { clearInteriorSelection, compartmentOptions, interiorOf, useBinInterior, useInteriorSelection, type BinInterior } from './interiorState';
 import { binCompartmentPockets } from '../lib/geometry/bin';
@@ -111,9 +114,8 @@ export function CompartmentTools({
           }
         />
       </Find>
-      {/* Splitting a picked compartment is part of editing it, so it shows whenever one is picked. */}
-      <Find id="comp-divide" set={!!sel.compKey}>
-        <AutoDivide info={info} compKey={sel.compKey} sized={!!binId} onLayout={(l, whole) => (whole ? setLayout(l) : setOwn(l))} />
+      <Find id="comp-divide" set={!!binId}>
+        <AutoDivide key={binId ?? 'new'} info={info} compKey={sel.compKey} sized={!!binId} onFitted={setOwn} onLayout={(l, whole) => (whole ? setLayout(l) : setOwn(l))} />
       </Find>
       <Find id="comp-edit" set={picked}>
         {binId && sel.freeId && <FreeWallFields info={info} freeId={sel.freeId} onLayout={setOwn} />}
@@ -163,17 +165,19 @@ function LayoutThumb({ layout, aspect }: { layout: DividerLayout; aspect: number
   );
 }
 
-type DivideMode = 'equal' | 'ratio' | 'min';
+type DivideMode = 'equal' | 'ratio' | 'min' | 'fitted';
 
 function AutoDivide({
   info,
   compKey,
   sized,
+  onFitted,
   onLayout,
 }: {
   info: BinInterior;
   compKey: string | null;
   sized: boolean;
+  onFitted: (l: DividerLayout) => void;
   /** `whole`: the split replaces the whole bin's layout. */
   onLayout: (l: DividerLayout, whole: boolean) => void;
 }) {
@@ -212,11 +216,13 @@ function AutoDivide({
         <small>{compKey ? 'selected compartment' : n === 1 ? 'whole bin' : 'whole bin (replaces walls)'}</small>
       </div>
       <Segmented
+        ariaLabel="Split method"
         value={mode}
         options={[
           { value: 'equal', label: 'Equal' },
           { value: 'ratio', label: 'Ratio' },
           { value: 'min', label: 'Min size', title: sized ? 'As many as fit' : 'Needs a bin size: select a bin' },
+          ...(sized ? [{ value: 'fitted' as const, label: 'Fitted', title: 'Exact clear sizes with one leftover compartment' }] : []),
         ]}
         onChange={(m) => {
           setMode(m);
@@ -225,6 +231,7 @@ function AutoDivide({
       />
       <div className="cf-row">
         <Segmented
+          ariaLabel="Divider direction"
           value={orient}
           options={[
             { value: 'v', label: 'Columns' },
@@ -243,11 +250,54 @@ function AutoDivide({
         )}
         {mode === 'min' && <LengthInput label="Each at least" value={min} min={MIN_GAP} max={500} onChange={setMin} />}
       </div>
-      <button type="button" onClick={apply} disabled={mode === 'min' && !sized}>
-        {mode === 'min' ? `Split, each ≥ ${fmt(min)}` : mode === 'ratio' ? `Split ${ratio}` : `Split into ${count}`}
-      </button>
+      {mode === 'fitted' ? (
+        <FittedDivide layout={base} size={info.size} target={target} orient={orient} onLayout={onFitted} />
+      ) : (
+        <button type="button" onClick={apply} disabled={mode === 'min' && !sized}>
+          {mode === 'min' ? `Split, each ≥ ${fmt(min)}` : mode === 'ratio' ? `Split ${ratio}` : `Split into ${count}`}
+        </button>
+      )}
       {error && <div className="field-error">{error}</div>}
     </div>
+  );
+}
+
+function FittedDivide({ layout, size, target, orient, onLayout }: {
+  layout: DividerLayout;
+  size: BinInterior['size'];
+  target: string | null;
+  orient: Orient;
+  onLayout: (l: DividerLayout) => void;
+}) {
+  const { units, precision, fmtBoth } = useUnits();
+  const [length, setLength] = useState(() => ({ text: lengthFieldText(25.4, units, precision), units }));
+  const [count, setCount] = useState(1);
+  const [from, setFrom] = useState<'lo' | 'hi'>('lo');
+  const clear = parseLength(length.text, length.units);
+  const shown = length.units === units || clear === null ? length.text : lengthFieldText(clear, units, precision);
+  const fit = splitFitted(layout, size, target, orient, clear ?? NaN, count, from);
+  const [low, high] = orient === 'v' ? ['Left', 'Right'] : ['Front', 'Back'];
+  const end = (from === 'lo' ? high : low).toLowerCase();
+  return (
+    <>
+      <div className="row2">
+        <label className="cf-inline">
+          <span className="field-label">{orient === 'v' ? 'Clear width' : 'Clear depth'}</span>
+          <span className="input-wrap">
+            <input inputMode="decimal" value={shown} onChange={(e) => setLength({ text: e.target.value, units })} />
+            <span className="suffix">{units}</span>
+          </span>
+        </label>
+        <Stepper label={orient === 'v' ? 'Fitted columns' : 'Fitted rows'} value={count} min={1} max={MAX_WALLS + 1} onChange={setCount} />
+      </div>
+      <Segmented label="Start from" value={from} options={[{ value: 'lo', label: low }, { value: 'hi', label: high }]} onChange={setFrom} />
+      {fit.error !== undefined ? <div className="field-error" role="status">{fit.error}</div> : (
+        <div className="field-hint" role="status">
+          {fit.remainder ? `One ${fmtBoth(fit.remainder)} compartment at the ${end}.` : 'Exact fit across the available space.'}
+        </div>
+      )}
+      <button type="button" disabled={!fit.layout} onClick={() => fit.layout && onLayout(fit.layout)}>Apply fitted split</button>
+    </>
   );
 }
 

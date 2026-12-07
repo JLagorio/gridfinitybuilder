@@ -3,9 +3,10 @@
  * `addBins` batch action), and the list remembered per drawer.
  */
 import { canPlace, newId, withBlocked } from '../bins';
+import { bagFootprintFits } from '../bagFit';
 import { sanitizeBin } from '../geometry/bin';
 import { cleanBinContents } from '../inventory';
-import { shrinkToBed, type Beds } from '../bedfit';
+import { placedOvershoot, shrinkToBed, type Beds } from '../bedfit';
 import type { GridLayout } from '../layout/drawer';
 import type { PlacedBin } from '../project';
 
@@ -28,7 +29,8 @@ export function mergeBins(layout: GridLayout, bins: PlacedBin[], add: NewBin[], 
       bed,
     );
     const r = { x: bin.x, y: bin.y, w: bin.opts.unitsX, d: bin.opts.unitsY };
-    if (!canPlace(withBlocked(out, layout.mask), r, layout.nx, layout.ny)) continue;
+    if (bin.opts.container === 'bagDispenser' && placedOvershoot(layout, bin, bed) > 1e-6) continue;
+    if (!bagFootprintFits(layout, bin.opts, bin.x, bin.y) || !canPlace(withBlocked(out, layout.mask), r, layout.nx, layout.ny)) continue;
     out.push(bin);
     added.push(id);
   }

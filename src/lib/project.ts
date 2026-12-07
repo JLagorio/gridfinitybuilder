@@ -17,6 +17,7 @@ import {
   binLayout,
   binFrontLabel,
   binFrontQr,
+  binPrintSize,
   binSize,
   binTotalHeight,
   binUsesInlay,
@@ -59,6 +60,7 @@ import {
 import { pieceIsVoid } from './geometry/mask';
 import { hasStretch, stretchOf, type BinStretch } from './geometry/placement';
 import { BASE_TOP, GRID } from './geometry/spec';
+import { bagFootprintFits } from './bagFit';
 import { translateMesh, type MeshData, type Wasm } from './geometry/kernel';
 import { DEFAULT_DRAWER, cellEdge, cellSizes, computeLayout, insideHeight, type DrawerInput, type GridLayout } from './layout/drawer';
 import { effectiveStretch } from './layout/stretch';
@@ -346,6 +348,12 @@ export function geometryOf(o: BaseplateOptions): BaseplateOptions {
  * on full cells.
  */
 export function binCellsAt(layout: GridLayout, b: PlacedBin): BinCells | undefined {
+  // A drawer edit can put a dispenser over partial cells. Its physical feet and printed size stay fixed.
+  if (b.opts.container === 'bagDispenser') {
+    return layout.halfGrid
+      ? { x: Array(b.opts.unitsX).fill(GRID / 2), y: Array(b.opts.unitsY).fill(GRID / 2), half: true }
+      : undefined;
+  }
   const cells: BinCells = {
     x: cellSizes(layout.xs, b.x, b.opts.unitsX, layout.pitchX),
     y: cellSizes(layout.ys, b.y, b.opts.unitsY, layout.pitchY),
@@ -688,25 +696,26 @@ function planParts(drawers: NamedDrawer[], setup: PrintSetup, include: ProjectSt
         continue;
       }
       const spec = binSpec(layout, b);
-      const { w, d: dd } = binSize(b.opts, spec.cells);
+      const { w, d: dd } = binPrintSize(spec.opts, spec.cells);
       const h = binTotalHeight(b.opts);
       meshes[spec.key] = spec;
       const front = binFrontLabel(spec.opts, spec.cells)?.segments.map((g) => g.text) ?? [];
       const texts = [...new Set([...binLabelTexts(spec.opts, spec.cells), ...front].map(labelPlainText).filter(Boolean))];
       const caption = texts.length ? ` “${texts.slice(0, 3).join(' · ').replace(/\n/g, ' ')}${texts.length > 3 ? ' …' : ''}”` : '';
       const binName = binLabel(b.opts, spec.cells);
+      if (!bagFootprintFits(layout, b.opts, b.x, b.y)) warn(`Move the ${binName} dispenser onto full-size cells that fit its footprint.`);
       parts[key] = { key, name: `${label}Bin ${binName}${caption}`, kind: 'bin', meshKey: spec.key, w, d: dd, h, drawer: d.id };
       // Vase-mode bins print in spiral vase mode, on plates of their own (layout/spiral.ts); the name says how.
       const spiral = binSpiral(spec.opts, spec.cells);
       if (spiral) Object.assign(parts[key], { spiral, name: `${parts[key].name} [spiral vase: ${spiralSettingsText(spiral)}]` });
       // Drawer units, parts boxes, … (containers/) check their height with their parts in place.
-      const container = activeContainer(b.opts);
-      const closed = container?.def.closedHeight?.(sanitizeBin(b.opts), container.opts) ?? h;
+      const container = activeContainer(spec.opts);
+      const closed = container?.def.closedHeight?.(spec.opts, container.opts) ?? h;
       if (closed > room + 1e-6) warn(`Bin ${binName} is taller than the drawer (${round(room)} mm of room above the baseplate floor).`);
       if (include.bins) binItems.push({ key, w, d: dd });
       // Containers print their own extra parts instead of the bin's lid, plates and trays.
       if (container) {
-        const so = sanitizeBin(b.opts);
+        const so = sanitizeBin(spec.opts);
         const cells = binCells(so, spec.cells);
         for (const msg of container.def.notes?.(so, container.opts, cells) ?? []) warn(`${binName}: ${msg}`);
         for (const p of container.def.parts?.(so, container.opts, cells) ?? []) {

@@ -3,7 +3,7 @@ import { computeLayout } from '../lib/layout/drawer';
 import { newId, withBlocked, type CellRect } from '../lib/bins';
 import type { PlacedBin } from '../lib/project';
 import { besideGroup, canMoveGroup, findSpot, groupBounds, toClip, type ClipBin } from '../lib/binLayout';
-import { binsWithAbove, columnIds, withBinsAbove } from '../lib/stacking';
+import { binsWithAbove, columnIds, columnOf, withBinsAbove } from '../lib/stacking';
 import { selectedIds, useStore } from './store';
 
 /**
@@ -21,11 +21,6 @@ export function useSelectedIds(): string[] {
 }
 
 const state = () => useStore.getState();
-
-function grid() {
-  const l = computeLayout(state().drawer);
-  return { nx: l.nx, ny: l.ny, mask: l.mask };
-}
 
 /** Select these bins; `primary` (default: the first) is the one the Bins panel edits. */
 export function selectBins(ids: string[], primary?: string | null) {
@@ -56,9 +51,9 @@ export function selectedBins(): PlacedBin[] {
 export function moveBins(ids: string[], dx: number, dy: number): boolean {
   if (!dx && !dy) return false;
   const s = state();
-  const { nx, ny, mask } = grid();
+  const layout = computeLayout(s.drawer);
   ids = columnIds(s.bins, ids);
-  if (!canMoveGroup(withBlocked(s.bins, mask), ids, dx, dy, nx, ny)) return false;
+  if (!canMoveGroup(withBlocked(s.bins, layout.mask), ids, dx, dy, layout)) return false;
   const set = new Set(ids);
   useStore.setState({ bins: s.bins.map((b) => (set.has(b.id) ? { ...b, x: b.x + dx, y: b.y + dy } : b)) });
   return true;
@@ -85,19 +80,21 @@ export function removeSelection() {
 
 /** Resize (and possibly move) a bin to cover exactly this rect. */
 export function resizeBin(id: string, r: CellRect) {
-  state().updateBin(id, { x: r.x, y: r.y, opts: { unitsX: r.w, unitsY: r.d } });
+  const s = state();
+  if (columnOf(s.bins, id).some((b) => b.opts.container === 'bagDispenser')) return;
+  s.updateBin(id, { x: r.x, y: r.y, opts: { unitsX: r.w, unitsY: r.d } });
 }
 
 // Not part of the project or of undo history: a plain in-memory clipboard.
-let clipboard: ClipBin[] = [];
+let clipboard: { bins: ClipBin[]; half: boolean } = { bins: [], half: false };
 
 export function copySelection(): number {
   const bins = selectedBins();
-  if (bins.length) clipboard = toClip(binsWithAbove(state().bins, bins));
+  if (bins.length) clipboard = { bins: toClip(binsWithAbove(state().bins, bins)), half: !!state().drawer.halfGrid };
   return bins.length;
 }
 
-export const hasClipboard = () => clipboard.length > 0;
+export const hasClipboard = () => clipboard.bins.length > 0;
 
 /** Add copies of clip bins with their group's front-left corner at (x, y), and select them. */
 function place(clip: ClipBin[], [x, y]: [number, number]): string[] {
@@ -118,10 +115,21 @@ function place(clip: ClipBin[], [x, y]: [number, number]): string[] {
 
 /** Paste at the hovered cell if the bins fit there, else at the first free spot. Returns the new ids. */
 export function pasteClipboard(at?: [number, number] | null): string[] {
-  if (!clipboard.length) return [];
-  const { nx, ny, mask } = grid();
-  const spot = findSpot(withBlocked(state().bins, mask), clipboard, nx, ny, at ? [at] : []);
-  return spot ? place(clipboard, spot) : [];
+  if (!hasClipboard()) return [];
+  const s = state();
+  const layout = computeLayout(s.drawer);
+  let clip = clipboard.bins;
+  if (clipboard.half !== !!layout.halfGrid && clip.some((c) => c.opts.container === 'bagDispenser')) {
+    // Keep the bag and the relative arrangement at their physical sizes on the other pitch.
+    const scale = layout.halfGrid ? 2 : 0.5;
+    clip = clip.map((c) => ({
+      ...c, dx: c.dx * scale, dy: c.dy * scale,
+      opts: { ...c.opts, unitsX: c.opts.unitsX * scale, unitsY: c.opts.unitsY * scale },
+    }));
+    if (clip.some((c) => ![c.dx, c.dy, c.opts.unitsX, c.opts.unitsY].every(Number.isInteger))) return [];
+  }
+  const spot = findSpot(withBlocked(s.bins, layout.mask), clip, layout, at ? [at] : []);
+  return spot ? place(clip, spot) : [];
 }
 
 /** Copies of the selected bins, next to them when there's room. */
@@ -129,7 +137,8 @@ export function duplicateSelection(): string[] {
   const bins = selectedBins();
   if (!bins.length) return [];
   const clip = toClip(binsWithAbove(state().bins, bins));
-  const { nx, ny, mask } = grid();
-  const spot = findSpot(withBlocked(state().bins, mask), clip, nx, ny, besideGroup(groupBounds(bins)));
+  const s = state();
+  const layout = computeLayout(s.drawer);
+  const spot = findSpot(withBlocked(s.bins, layout.mask), clip, layout, besideGroup(groupBounds(bins)));
   return spot ? place(clip, spot) : [];
 }

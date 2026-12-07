@@ -7,7 +7,8 @@ import { DEFAULT_BASEPLATE, type BaseplateOptions } from '../lib/geometry/basepl
 import { DEFAULT_DRAWER, computeLayout, type DrawerInput } from '../lib/layout/drawer';
 import { cleanSetup, type PrintSetup } from '../lib/layout/plan';
 import { findPrinter } from '../lib/printers';
-import { canPlace, newId, occupancy, withBlocked } from '../lib/bins';
+import { binRect, canPlace, newId, occupancy, withBlocked } from '../lib/bins';
+import { bagFootprintFits } from '../lib/bagFit';
 import { DEFAULT_INCH_PRECISION, formatBoth, formatLength, type FormatOptions, type InchPrecision, type Units } from '../lib/units';
 import { cleanTemplates, mergeTemplates, type BinTemplate } from '../lib/templates';
 import { trackHistory, type Snapshot } from './history';
@@ -234,6 +235,11 @@ function gridSize(s: ProjectState) {
 
 const FIRST_DRAWER_ID = 'd1';
 
+/** The generic drag-to-draw and 1×1 fill tools take arbitrary footprints. */
+function drawingDefaults(opts: BinOptions): BinOptions {
+  return opts.container === 'bagDispenser' ? DEFAULT_BIN : sanitizeBin(opts);
+}
+
 function cleanDrawer(d: Partial<DrawerInput> | undefined): DrawerInput {
   const out = { ...DEFAULT_DRAWER, ...d };
   const nums = (v: unknown) => (Array.isArray(v) ? v.map(Number).filter((n) => Number.isFinite(n) && n > 0) : []);
@@ -241,6 +247,13 @@ function cleanDrawer(d: Partial<DrawerInput> | undefined): DrawerInput {
   out.depthSamples = nums(out.depthSamples);
   out.height = Number(out.height) > 0 ? Number(out.height) : 0;
   if (!['solid', 'half', 'fit', 'spacers'].includes(out.fill)) out.fill = 'solid';
+  const strip = out.edgeStrip;
+  if (strip && ['left', 'right', 'front', 'back'].includes(strip.side)
+      && typeof strip.units === 'number' && strip.units >= 0.5 && Number.isSafeInteger(strip.units * 2)) {
+    out.edgeStrip = { side: strip.side, units: strip.units };
+  } else {
+    delete out.edgeStrip;
+  }
   // Blocked cells: "i,j" keys, deduplicated.
   out.mask = Array.isArray(out.mask) ? [...new Set(out.mask.map(String).filter((k) => /^\d+,\d+$/.test(k)))] : [];
   out.maskStyle = out.maskStyle === 'void' ? 'void' : 'solid';
@@ -418,6 +431,7 @@ export const useStore = create<Store>()(
       // New bins never start with another bin's tool pockets.
       setNewBin: (p) =>
         set((s) => {
+          if (p.container === 'bagDispenser') return {};
           const nb = sanitizeBin({ ...s.newBin, ...p, cutouts: undefined });
           // Settings that leave no bin the printer can take (too tall) are refused (bedfit.ts).
           const bed = usableBeds(s.setup);
@@ -446,6 +460,13 @@ export const useStore = create<Store>()(
               // A bin from elsewhere only takes its footprint, height and stackable (external.ts).
               opts: patch.opts ? (b.external ? patchExternalOpts(b, patch.opts) : sanitizeBin({ ...b.opts, ...patch.opts })) : b.opts,
             };
+            if (next.opts.container === 'bagDispenser') {
+              const changedFootprint = b.opts.container !== next.opts.container || patch.x !== undefined || patch.y !== undefined
+                || patch.opts?.unitsX !== undefined || patch.opts?.unitsY !== undefined;
+              if (!bagFootprintFits(layout, next.opts, next.x, next.y)
+                  && (changedFootprint || bagFootprintFits(layout, b.opts, b.x, b.y))) return b;
+              if (changedFootprint && !canPlace(withBlocked(s.bins, layout.mask), binRect(next), layout.nx, layout.ny, id)) return b;
+            }
             const stretched = patch.stretch !== undefined && !b.external ? withStretch(next, patch.stretch) : next;
             // Per-compartment contents follow their compartments when the walls change.
             const walls = b.compContents && patch.opts && WALL_KEYS.some((k) => k in patch.opts!);
@@ -473,11 +494,12 @@ export const useStore = create<Store>()(
         const s = get();
         const src = s.bins.find((b) => b.id === id);
         if (!src) return null;
-        const { nx, ny, mask } = gridSize(s);
+        const layout = computeLayout(s.drawer);
+        const { nx, ny, mask } = layout;
         for (let j = 0; j < ny; j++) {
           for (let i = 0; i < nx; i++) {
             const r = { x: i, y: j, w: src.opts.unitsX, d: src.opts.unitsY };
-            if (canPlace(withBlocked(s.bins, mask), r, nx, ny)) {
+            if (bagFootprintFits(layout, src.opts, i, j) && canPlace(withBlocked(s.bins, mask), r, nx, ny)) {
               const nid = newId();
               set({ bins: [...s.bins, { id: nid, x: i, y: j, opts: { ...src.opts }, ...(src.external ? { external: structuredClone(src.external) } : {}) }], ui: { ...s.ui, selectedBinId: nid } });
               return nid;
@@ -749,7 +771,7 @@ export const useStore = create<Store>()(
           bins: active.bins,
           setup: cleanSetup(p.setup),
           include: { ...DEFAULT_PROJECT.include, ...p.include },
-          newBin: sanitizeBin({ ...DEFAULT_BIN, ...p.newBin }),
+          newBin: drawingDefaults({ ...DEFAULT_BIN, ...p.newBin }),
           printScope: p.printScope === 'all' || p.printScope === 'pick' ? p.printScope : 'active',
           printPick: Array.isArray(p.printPick) ? p.printPick.map(String) : [],
           templates: mergeTemplates(s.templates, cleanTemplates(p.templates)),
@@ -790,7 +812,7 @@ export const useStore = create<Store>()(
           activeDrawerId,
           setup: cleanSetup(p.setup, current.setup),
           include: { ...current.include, ...p.include },
-          newBin: sanitizeBin({ ...current.newBin, ...p.newBin }),
+          newBin: drawingDefaults({ ...current.newBin, ...p.newBin }),
           printScope: p.printScope ?? current.printScope,
           printPick: p.printPick ?? current.printPick,
           templates: cleanTemplates(p.templates ?? current.templates),

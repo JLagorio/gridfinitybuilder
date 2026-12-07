@@ -41,8 +41,6 @@ export function voidRects(layout: GridLayout): Rect[] {
 
 /** True when 'void' blocked cells take up the whole piece, so there's nothing to print. */
 export function pieceIsVoid(layout: GridLayout, piece: PieceDef): boolean {
-  const { cells } = piece;
-  if (cells.x1 <= cells.x0 || cells.y1 <= cells.y0) return false;
   const voids = voidRects(layout);
   if (!voids.length) return false;
   const inside = (b: number[], lo: number, hi: number) => b.filter((v) => v > lo + 1e-6 && v < hi - 1e-6);

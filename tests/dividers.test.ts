@@ -44,13 +44,14 @@ import {
   snapAcross,
   splitByMinSize,
   splitCompartment,
+  splitFitted,
   uniformLayout,
   wallGaps,
   type DividerLayout,
   type DividerWall,
   type InnerSize,
 } from '../src/lib/dividers';
-import { snapStep } from '../src/lib/units';
+import { parseLength, snapStep } from '../src/lib/units';
 
 const T = DIVIDER;
 const inner = (ux: number, uy: number): InnerSize => binInnerSize({ unitsX: ux, unitsY: uy });
@@ -379,6 +380,44 @@ describe('editing', () => {
     for (const w of rr.walls.filter((x) => x.orient === 'h')) expect(w.wall.start).toBe('a');
     expect(splitCompartment(base, s, null, 'v', [1, 1]).error).toBeTruthy(); // ambiguous target
     expect(splitCompartment({ walls: [] }, { w: 8, d: 8 }, null, 'v', [1, 1, 1]).error).toBeTruthy();
+  });
+
+  it('keeps fitted columns at their clear width after saving and resizing, with the rest at the chosen edge', () => {
+    const size = { w: 100, d: 60 };
+    for (const [from, expected] of [['lo', [25.4, 25.4, 46.8]], ['hi', [46.8, 25.4, 25.4]]] as const) {
+      const fit = splitFitted({ walls: [] }, size, null, 'v', parseLength('1', 'in')!, 2, from);
+      expect(fit.error).toBeUndefined();
+      expect(fit.remainder).toBeCloseTo(46.8);
+      const saved = sanitizeLayout(JSON.parse(JSON.stringify(fit.layout)))!;
+      expect(widths(saved, size)).toEqual(expected);
+      expect(widths(saved, { w: 120, d: 60 })).toEqual(from === 'lo' ? [25.4, 25.4, 66.8] : [66.8, 25.4, 25.4]);
+    }
+  });
+
+  it('fits rows in the chosen compartment and makes no extra wall for an exact fit', () => {
+    const base = uniformLayout(2, 1);
+    const size = { w: 80, d: 62.4 };
+    const right = compartmentAt(resolveIn(base, size), 60, 10)!;
+    const fit = splitFitted(setCompartmentOptions(base, right.key, { scoop: 0.5 }), size, right.key, 'h', 20, 3, 'hi');
+    expect(fit.error).toBeUndefined();
+    expect(fit.remainder).toBe(0);
+    const result = resolveIn(fit.layout!, size);
+    expect(result.compartments).toHaveLength(4);
+    for (const c of result.compartments.filter((c) => c.bounds.x0 > 40)) {
+      expect(c.bounds.y1 - c.bounds.y0).toBeCloseTo(20);
+      expect(fit.layout!.comps?.[c.key]?.scoop).toBe(0.5);
+    }
+    expect(result.walls.filter((w) => w.orient === 'h').map((w) => w.wall.start)).toEqual(['x1', 'x1']);
+  });
+
+  it('accepts a single exact or minimum-sized remainder and declines impossible fits without changing the layout', () => {
+    const base = { walls: [] };
+    expect(splitFitted(base, { w: 20, d: 50 }, null, 'v', 20, 1, 'lo').added).toEqual([]);
+    expect(widths(splitFitted(base, { w: 23.2, d: 50 }, null, 'v', 20, 1, 'lo').layout!, { w: 23.2, d: 50 })).toEqual([20, 2]);
+    for (const [w, clear, count] of [[42, 20, 2], [22, 20, 2], [40, 1.5, 2], [40, 20, 0], [40, 20, 1.5], [40, NaN, 1], [Infinity, 20, 1], [500, 3, 66]]) {
+      expect(splitFitted(base, { w, d: 50 }, null, 'v', clear, count, 'lo').layout).toBeUndefined();
+    }
+    expect(base.walls).toEqual([]);
   });
 
   it('distributes a run of parallel walls evenly', () => {

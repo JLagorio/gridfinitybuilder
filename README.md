@@ -25,7 +25,7 @@ A project holds **all your drawers**. Switch between them, add, duplicate, renam
 
 **Standalone bins, for every system.** Choose **New: standalone bins…** in the drawer menu, or **Standalone bins or wall attachments** in project setup. Pick Gridfinity, Skådis, openGrid, Multiboard, a Gridfinity carry case or a Gridfinity wall grid. A first compatible bin is added, with a placement guide and no required drawer or board measurements. Only the bins and their companion parts print; their mounting geometry stays matched to the chosen system. The wall-grid starter has magnet pockets. Existing drawers stay in the project.
 
-Lengths are stored in mm. The **mm / in** switch in the top bar changes what every length field shows and accepts. Inches show as fractions (1/8 to 1/32, or decimals), and you can type `20 1/8`, `20-1/8"`, `1' 8 1/8"`, `44.5mm` or `51cm` in either mode.
+Under **Drawer & baseplate → Size from → Drawer size**, choose **Measurement units → Inches** beside the size fields. The same switch is available in project setup and as **mm / in** in the top bar. In inch mode, enter `28 3/8` for 28⅜ inches. In either mode, `2' 4" 3/8` gives that same width (720.725 mm). Explicit units such as `44.5mm`, `51cm` and `20-1/8"` also work.
 
 **The side panels** (Drawer, Bins, Print) each start with two things:
 
@@ -44,6 +44,7 @@ Folding groups say what's set in them, start open when anything in them isn't th
      - **Inside height** (optional): shows the tallest bin that fits and warns about bins that don't.
      - Gridfit fits as many 42 mm cells as possible, then places the grid left/center/right and front/center/back.
    - **Leftover space** around the grid can stay solid plastic, or become a row of **half (21 mm) cells**, **partial cells** that use the whole gap, or separate **spacer strips** (lattice or solid, split to the bed with dovetails, tabbed into the plate's edge). Bins drawn on partial cells get feet sized to each cell. Push the grid to one side to turn two thin gaps into one useful row.
+   - With a measured drawer and **Solid** selected, turn on **Reserve an edge strip**. Choose how many columns or rows to keep and which edge receives the remaining width or depth.
    - **Drawer, case or wall:** the grid can also be the floor of a **carry case**, or a **wall grid**.
      - **Carry case:** walls sized to the tallest bin, a lid on snap-pin hinges, flexing latches, a fold-down or fixed handle, and feet. It splits into bed-sized pieces like a baseplate. The 3D view shows it with the lid closed, open or off.
      - **Wall grid:** countersunk holes or keyhole slots every few cells, an optional French cleat (with a printed wall cleat) and a ledge along the bottom. Bins stay on with magnets in both the bins and the plate.
@@ -92,6 +93,7 @@ Folding groups say what's set in them, start open when anything in them isn't th
      - **Hopper bin:** an open front with a sloped floor, a front lip with a label slot, and dividers.
      - **Tool rack:** holes for screwdrivers, hex keys and files; slots for pliers; stepped slots for wrenches. Sizes come from presets or a typed list, with optional engraving and lean.
      - **Dispenser:** a gravity-fed magazine for batteries (AA to D, 18650, 21700), a coin-cell stack, a tape-roll holder or a zip-tie channel.
+     - **Zip bag dispenser** has a labeled sliding lid with a pull opening. Under **Bins → Layout → Add bag dispensers…**, choose snack, sandwich, quart, gallon, or all four. Enter the overall height in mm or inches and choose a solid or reduced-filament floor. Snack, sandwich, and quart each take 5 × 2 grid units. Gallon takes 7 × 2 and prints in two interlocking body halves and two lid halves. An empty 7 × 7 grid fits the set with one 1 × 5 strip free.
    - **Each bin has:**
      - height in 7 mm units, or as an inside depth or overall height in mm
      - **inside:** compartments, a pocket grid, or tool cutouts (see below)
@@ -135,7 +137,8 @@ Folding groups say what's set in them, start open when anything in them isn't th
      - Drag a selected wall's end handles to attach it to a different wall (for L-shaped compartments).
      - Click a size to type it (`44.5`, `1 3/4in`).
      - Walls placed by snapping stay proportional when the bin or a neighbour changes; typed sizes stay fixed.
-   - The sidebar has presets and splits a compartment into equal parts, by ratio (`1:2:1`) or by minimum size. It also sets:
+   - **Inside → Divide → Fitted** makes a chosen number of columns or rows at a specified clear width or depth. Pick the starting edge to leave one compartment at the opposite edge for the remainder.
+   - The sidebar also has presets and splits a compartment into equal parts, by ratio (`1:2:1`) or by minimum size. It also sets:
      - **each wall's height:** lowered so fingers reach over, or removable (a slide-in plate in slots that prints with the bins)
      - **each wall's top:** flat, chamfered or rounded, with optional U-shaped **finger notches**
      - **each compartment's** scoop, label tab, label text and floor height

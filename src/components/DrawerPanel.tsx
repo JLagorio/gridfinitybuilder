@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { history, useStore, useUnits } from '../state/store';
-import { Group, LengthInput, NumberInput, Section, Segmented, Select, Stepper, TextInput, Toggle } from './fields';
+import { Group, LengthInput, LengthUnits, NumberInput, Section, Segmented, Select, Stepper, TextInput, Toggle } from './fields';
 import { DEFAULT_BASEPLATE, baseplateFloor, baseplateHeight, binSeatHeight, screwPlacement, type BaseplateStyle } from '../lib/geometry/baseplate';
 import { PIN, SCREW_JOIN, WEIGHTED } from '../lib/geometry/spec';
 import { CellMaskEditor } from './CellMaskEditor';
-import { DEFAULT_DRAWER, effectiveSize, spacerMargins, type EdgeFill } from '../lib/layout/drawer';
+import { DEFAULT_DRAWER, cellsPerUnit, effectiveSize, fitsColumns, spacerMargins, wholeCells, type EdgeFill } from '../lib/layout/drawer';
 import { unitsAcross } from '../lib/layout/halfgrid';
 import { maxBinUnits } from '../lib/bins';
 import type { PrintJob } from '../lib/project';
@@ -70,6 +70,8 @@ const STYLE_HINT: Record<BaseplateStyle, string> = {
   solid: 'Closed floor under every cell.',
 };
 
+const drawerAxes = ['width', 'depth'] as const;
+
 function Samples({
   label,
   values,
@@ -133,6 +135,9 @@ export function DrawerPanel({ job }: { job: PrintJob }) {
   const binsOnly = !!drawer.haveBaseplate;
   // On a half grid the cells already are half cells, so 'half' leaves the margin solid.
   const fill: EdgeFill = half && drawer.fill === 'half' ? 'solid' : drawer.fill;
+  const edgeStrip = drawer.mode === 'drawer' && drawer.fill === 'solid' ? drawer.edgeStrip : undefined;
+  const stripAlongX = fitsColumns(edgeStrip?.side ?? 'right');
+  const stripCapacity = stripAlongX ? wholeCells(L.plateW, L.pitchX) : wholeCells(L.plateD, L.pitchY);
   const across = unitsAcross(L);
   const toggleHalf = (on: boolean) => {
     // Its own undo step, even right after another edit.
@@ -169,7 +174,9 @@ export function DrawerPanel({ job }: { job: PrintJob }) {
               ? `${joints} jigsaw tabs on the left / front piece of each seam. Lower each neighbor onto them.`
               : `${joints} × ${SCREW_JOIN.screw} socket-head screws across the seams, in slots open underneath. Raises the floor to ${SCREW_JOIN.floor} mm.`;
 
-  const centered = drawer.alignX === DEFAULT_DRAWER.alignX && drawer.alignY === DEFAULT_DRAWER.alignY;
+  const showAlignX = !edgeStrip || !stripAlongX;
+  const showAlignY = !edgeStrip || stripAlongX;
+  const centered = (!showAlignX || drawer.alignX === DEFAULT_DRAWER.alignX) && (!showAlignY || drawer.alignY === DEFAULT_DRAWER.alignY);
   const edges = (['outerRadius', 'topTrim', 'bottomClearance', 'bottomChamfer'] as const).filter((k) => bp[k] !== DEFAULT_BASEPLATE[k]);
   const EDGE_NAMES = { outerRadius: 'corner radius', topTrim: 'ridge trim', bottomClearance: 'bottom clearance', bottomChamfer: 'chamfer' };
 
@@ -212,22 +219,24 @@ export function DrawerPanel({ job }: { job: PrintJob }) {
           />
           {drawer.mode === 'drawer' ? (
             <>
+              <LengthUnits />
               <div className="row2">
-                <LengthInput label="Inside width" value={drawer.width} onChange={(width) => setDrawer({ width })} min={42} />
-                <LengthInput label="Inside depth" value={drawer.depth} onChange={(depth) => setDrawer({ depth })} min={42} />
+                {drawerAxes.map((axis) => (
+                  <LengthInput key={axis} label={`Inside ${axis}`} value={drawer[axis]} min={42}
+                    onChange={(value) => setDrawer({ [axis]: value })} />
+                ))}
               </div>
-              <Samples label="Width" values={drawer.widthSamples} onChange={(widthSamples) => setDrawer({ widthSamples })} />
-              <Samples label="Depth" values={drawer.depthSamples} onChange={(depthSamples) => setDrawer({ depthSamples })} />
-              <div className="field-hint">
-                Measure wall to wall at the floor, in {units === 'in' ? 'inches (20 1/8, 1\' 8 1/8")' : 'mm (or 20 1/8 in)'}.{' '}
-                Drawers are rarely square:{' '}
-                <button className="link" onClick={() => setDrawer({ widthSamples: [...drawer.widthSamples, drawer.width] })}>
-                  + width
-                </button>{' '}
-                <button className="link" onClick={() => setDrawer({ depthSamples: [...drawer.depthSamples, drawer.depth] })}>
-                  + depth
-                </button>{' '}
-                measured elsewhere, and the smallest is used.
+              {drawerAxes.map((axis) => {
+                const samples = `${axis}Samples` as const;
+                return <Samples key={axis} label={axis === 'width' ? 'Width' : 'Depth'} values={drawer[samples]}
+                  onChange={(values) => setDrawer({ [samples]: values })} />;
+              })}
+              <div className="field-hint drawer-measurements">
+                Measure at the floor (e.g. 2′ 4″ 3/8). If the drawer tapers, add measurements. The smallest sets the size.{' '}
+                {drawerAxes.map((axis) => {
+                  const samples = `${axis}Samples` as const;
+                  return <button key={axis} className="link" onClick={() => setDrawer({ [samples]: [...drawer[samples], drawer[axis]] })}>+ {axis}</button>;
+                })}
                 {(drawer.widthSamples.length > 0 || drawer.depthSamples.length > 0) && (
                   <>
                     {' '}
@@ -332,7 +341,7 @@ export function DrawerPanel({ job }: { job: PrintJob }) {
                 fill === 'spacers'
                   ? 'The baseplate is just the grid, and each gap prints as a strip that wedges in beside it (settings under Drawer, case or wall).'
                   : fill === 'solid'
-                    ? 'Partial cells use the gap for bins with narrower feet, or stretch a bin over it (Bins tab). Push the grid to one side to get one wide row instead of two thin ones.'
+                    ? edgeStrip ? undefined : 'Partial cells use the gap for bins with narrower feet, or stretch a bin over it (Bins tab). Push the grid to one side to get one wide row instead of two thin ones.'
                     : partialX.length + partialY.length
                       ? `Partial cells: ${[...new Set([...partialX, ...partialY].map((v) => fmt(v)))].join(', ')}. Bins drawn on them get matching feet.`
                       : `No gap is wide enough (${fill === 'half' ? fmt(21) : `at least ${fmt(drawer.minFill)}`}). Push the grid to one side to combine the gaps.`
@@ -347,6 +356,40 @@ export function DrawerPanel({ job }: { job: PrintJob }) {
                 onChange={(minFill) => setDrawer({ minFill })}
                 hint="Thinner gaps stay solid."
               />
+            )}
+          </Find>
+        )}
+        {drawer.mode === 'drawer' && fill === 'solid' && (
+          <Find id="edge-strip" set={!!edgeStrip}>
+            <Toggle
+              label="Reserve an edge strip"
+              checked={!!edgeStrip}
+              onChange={(on) => setDrawer({
+                fill: 'solid',
+                edgeStrip: on ? { side: 'right', units: Math.max(1, stripCapacity) / cellsPerUnit(drawer) } : undefined,
+              })}
+              hint={!edgeStrip ? 'Choose how many grid columns or rows to keep. The remaining space forms one solid strip.' : undefined}
+            />
+            {edgeStrip && (
+              <>
+                <Segmented
+                  label="Strip edge"
+                  value={edgeStrip.side}
+                  options={[
+                    { value: 'left', label: 'Left' }, { value: 'right', label: 'Right' },
+                    { value: 'front', label: 'Front' }, { value: 'back', label: 'Back' },
+                  ]}
+                  onChange={(side) => setDrawer({ edgeStrip: { ...edgeStrip, side } })}
+                />
+                <Stepper
+                  label={stripAlongX ? 'Fitted columns' : 'Fitted rows'}
+                  value={stripAlongX ? L.nx : L.ny}
+                  min={Math.min(1, stripCapacity)}
+                  max={stripCapacity}
+                  onChange={(count) => setDrawer({ edgeStrip: { ...edgeStrip, units: count / cellsPerUnit(drawer) } })}
+                  hint={`${fmt(stripAlongX ? L.pitchX : L.pitchY)} per ${stripAlongX ? 'column' : 'row'}. ${fmt(m[edgeStrip.side])} left at the ${edgeStrip.side} edge.`}
+                />
+              </>
             )}
           </Find>
         )}
@@ -380,7 +423,7 @@ export function DrawerPanel({ job }: { job: PrintJob }) {
         {drawer.mode === 'drawer' && (
           <>
             <Find id="grid-position" set={!centered}>
-              <Segmented
+              {showAlignX && <Segmented
                 label="Grid position, left to right"
                 value={drawer.alignX}
                 options={[
@@ -389,8 +432,8 @@ export function DrawerPanel({ job }: { job: PrintJob }) {
                   { value: 1, label: 'Right' },
                 ]}
                 onChange={(alignX) => setDrawer({ alignX })}
-              />
-              <Segmented
+              />}
+              {showAlignY && <Segmented
                 label="Grid position, front to back"
                 value={drawer.alignY}
                 options={[
@@ -399,7 +442,7 @@ export function DrawerPanel({ job }: { job: PrintJob }) {
                   { value: 1, label: 'Back' },
                 ]}
                 onChange={(alignY) => setDrawer({ alignY })}
-              />
+              />}
             </Find>
             <Find id="clearance" set={drawer.clearance !== DEFAULT_DRAWER.clearance}>
               <LengthInput

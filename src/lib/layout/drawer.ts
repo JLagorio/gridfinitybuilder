@@ -14,6 +14,9 @@ import type { PlacedAttachment } from '../wall/registry';
  */
 export type EdgeFill = 'solid' | 'half' | 'fit' | 'spacers';
 
+export type StripSide = 'left' | 'right' | 'front' | 'back';
+export const fitsColumns = (side: StripSide) => side === 'left' || side === 'right';
+
 /**
  * What the grid goes in: a drawer (missing), a printed carry 'case' whose floor
  * is the baseplate (geometry/case.ts), or a 'wall' grid screwed to a wall
@@ -52,6 +55,8 @@ export interface DrawerInput {
    * or partial cells that 'fit' the whole margin. Bins placed on partial cells get matching feet.
    */
   fill: EdgeFill;
+  /** Solid measured drawers can keep this many full grid units and put the remainder at one edge. */
+  edgeStrip?: { side: StripSide; units: number };
   /** Narrowest partial cell worth making, mm. Thinner margins stay solid. */
   minFill: number;
   /** Blocked cells ("i,j"): slide hardware, a bump. They get no receptacle and no bins. */
@@ -173,6 +178,9 @@ function withMask(l: GridLayout, d: DrawerInput): GridLayout {
 
 const EPS = 1e-6;
 
+/** Number of complete cells along a measured length after fit clearance. */
+export const wholeCells = (length: number, pitch: number) => Math.max(0, Math.floor(length / pitch + EPS));
+
 /** Boundaries of n full cells starting at origin, plus any edge-fill cells. */
 function axisBounds(origin: number, n: number, pitch: number, before: number, after: number) {
   const xs: number[] = [];
@@ -262,12 +270,25 @@ function computeGrid(d: DrawerInput): GridLayout {
 function drawerFit(d: DrawerInput, pitchX: number, pitchY: number) {
   const plateW = Math.max(0, effectiveSize(d.width, d.widthSamples) - d.clearance);
   const plateD = Math.max(0, effectiveSize(d.depth, d.depthSamples) - d.clearance);
-  const fx = Math.max(0, Math.floor(plateW / pitchX + EPS));
-  const fy = Math.max(0, Math.floor(plateD / pitchY + EPS));
+  let fx = wholeCells(plateW, pitchX);
+  let fy = wholeCells(plateD, pitchY);
+  let alignX = d.alignX;
+  let alignY = d.alignY;
+  if (d.fill === 'solid' && d.edgeStrip) {
+    const { side, units } = d.edgeStrip;
+    const count = Math.max(1, Math.floor(units * cellsPerUnit(d) + EPS));
+    if (fitsColumns(side)) {
+      fx = Math.min(fx, count);
+      alignX = side === 'left' ? 1 : 0;
+    } else {
+      fy = Math.min(fy, count);
+      alignY = side === 'front' ? 1 : 0;
+    }
+  }
   const mx = clean(plateW - fx * pitchX);
   const my = clean(plateD - fy * pitchY);
-  const left0 = clean(mx * clamp01(d.alignX));
-  const front0 = clean(my * clamp01(d.alignY));
+  const left0 = clean(mx * clamp01(alignX));
+  const front0 = clean(my * clamp01(alignY));
   return { plateW, plateD, fx, fy, left0, front0, right0: clean(mx - left0), back0: clean(my - front0) };
 }
 

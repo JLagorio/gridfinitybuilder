@@ -53,7 +53,7 @@ export function unstackBin(id: string): boolean {
   const clip = toClip(lifted.map((b) => (b.id === id ? { ...b, on: undefined } : b)));
   const rest = s.bins.filter((b) => !ids.has(b.id));
   const around = besideGroup(groupBounds(columnOf(s.bins, id).slice(0, 1)));
-  const spot = findSpot(withBlocked(rest, layout.mask), clip, layout.nx, layout.ny, around);
+  const spot = findSpot(withBlocked(rest, layout.mask), clip, layout, around);
   if (!spot) return false;
   const dx = spot[0] - bin.x;
   const dy = spot[1] - bin.y;

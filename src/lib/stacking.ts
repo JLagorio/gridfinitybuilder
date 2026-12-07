@@ -40,6 +40,7 @@ import { binCellsAt, binStretched, type PlacedBin } from './project';
 import { bedOvershoot, placedOvershoot, type Beds } from './bedfit';
 import { carryContents } from './inventory';
 import { newId } from './bins';
+import { bagFootprintFits } from './bagFit';
 
 const EPS = 1e-6;
 
@@ -329,7 +330,9 @@ export function followFootprint(prev: PlacedBin[], next: PlacedBin[], id: string
   const col = new Set(columnOf(prev, id).map((b) => b.id));
   if (col.size < 2) return next;
   const out = next.map((b) => (b.id !== id && col.has(b.id) ? withFootprint(b, now) : b));
-  const worse = out.some((b, i) => b !== next[i] && placedOvershoot(layout, b, bed) > placedOvershoot(layout, next[i], bed) + EPS);
+  const worse = out.some((b, i) => b !== next[i] && (
+    !bagFootprintFits(layout, b.opts, b.x, b.y) || placedOvershoot(layout, b, bed) > placedOvershoot(layout, next[i], bed) + EPS
+  ));
   return worse ? prev : out;
 }
 

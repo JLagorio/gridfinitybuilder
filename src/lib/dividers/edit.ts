@@ -13,6 +13,7 @@ import {
   edgeCenter,
   neighborsAt,
   rayEnds,
+  RESOLVE_EPS,
   resolveLayout,
   type Side,
 } from './resolve';
@@ -456,6 +457,55 @@ export function splitByMinSize(
   const n = countForMinSize(sp.span, Math.max(min, MIN_GAP));
   if (n < 2) return { error: `Only one compartment of ${Math.round(min * 10) / 10} mm fits.` };
   return splitCompartment(l, size, key, orient, Array(n).fill(1));
+}
+
+/** Cut exact clear gaps from one edge. The last divider is only needed if another compartment fits. */
+export function splitFitted(
+  l: DividerLayout,
+  size: InnerSize,
+  key: string | null | undefined,
+  orient: Orient,
+  clear: number,
+  count: number,
+  from: 'lo' | 'hi',
+) {
+  if (![size.w, size.d].every((v) => Number.isFinite(v) && v >= MIN_GAP)) return { error: 'This bin is too small to divide.' };
+  if (!Number.isFinite(clear) || clear < MIN_GAP) return { error: `Enter a clear size of at least ${MIN_GAP} mm.` };
+  if (!Number.isSafeInteger(count) || count < 1) return { error: 'Choose a positive whole number of compartments.' };
+  const r = resolveIn(l, size);
+  const sp = compartmentSpan(r, key, orient);
+  if (!sp?.C.isRect) return { error: 'Select a rectangular compartment or divide the whole bin.' };
+
+  // The span includes one virtual divider thickness at the two bounding faces.
+  const pitch = clear + T;
+  const extra = sp.span - count * pitch;
+  if (extra < -RESOLVE_EPS) return { error: 'These compartments do not fit. Reduce the count or clear size.' };
+  const exact = Math.abs(extra) <= RESOLVE_EPS;
+  const remainder = exact ? 0 : extra - T;
+  if (!exact && remainder < MIN_GAP - RESOLVE_EPS) {
+    return { error: 'The remaining space is too narrow for a divider and a final compartment. Adjust the count or clear size.' };
+  }
+  const needed = exact ? count - 1 : count;
+  if (l.walls.length + needed > MAX_WALLS) return { error: `This split exceeds the limit of ${MAX_WALLS} walls. Reduce the count.` };
+  const walls = [...l.walls];
+  const added: string[] = [];
+  let previous = sp[from].ref;
+  for (let i = 1; i <= needed; i++) {
+    const p = from === 'lo' ? sp.lo.pos + i * pitch : sp.hi.pos - i * pitch;
+    const ends = rayEnds(r, orient, p, sp.run);
+    const id = newWallId({ walls });
+    walls.push({
+      id, orient,
+      lo: from === 'lo' ? previous : sp.lo.ref,
+      hi: from === 'hi' ? previous : sp.hi.ref,
+      pos: { kind: 'exact', mm: clear, from },
+      start: ends.start.ref,
+      end: ends.end.ref,
+    });
+    previous = id;
+    added.push(id);
+  }
+  return { layout: carryOptions(l, withWalls(l, walls), size), added, remainder };
 }
 
 /**

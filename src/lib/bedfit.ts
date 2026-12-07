@@ -23,8 +23,9 @@
 import type { PrintSetup } from './layout/plan';
 import type { GridLayout } from './layout/drawer';
 import type { CellRect } from './bins';
-import { MIN_HEIGHT_UNITS, binCells, binSize, binTotalHeight, sanitizeBin, type BinCells, type BinOptions } from './geometry/bin';
+import { MIN_HEIGHT_UNITS, binCells, binPrintSize, binTotalHeight, sanitizeBin, type BinCells, type BinOptions } from './geometry/bin';
 import { activeContainer } from './geometry/containers';
+import { BAG_HEIGHT_MIN, sanitizeBagDispenser } from './geometry/containers/bagDispenser';
 import { hasLid, lidSize } from './geometry/lid';
 import { binCellsAt, type PlacedBin } from './project';
 import type { BinStretch } from './geometry/placement';
@@ -134,7 +135,7 @@ interface PartSize {
 function bigParts(opts: BinOptions, cellsIn: Partial<BinCells> | null | undefined): PartSize[] {
   const o = sanitizeBin(opts);
   const cells = binCells(o, cellsIn);
-  const { w, d } = binSize(o, cells);
+  const { w, d } = binPrintSize(o, cells);
   const out: PartSize[] = [{ name: 'bin', w, d, h: binTotalHeight(o) }];
   const c = activeContainer(o);
   if (c) for (const p of c.def.parts?.(o, c.opts, cells) ?? []) out.push({ name: p.name.toLowerCase(), w: p.w, d: p.d, h: p.h });
@@ -243,6 +244,17 @@ export function shrinkToBed(layout: GridLayout, b: PlacedBin, beds: Beds): Place
   // An imported mesh is what it is; placeholders never print.
   if (b.external) return b;
   const list = bedList(beds);
+  if (b.opts.container === 'bagDispenser') {
+    const bag = sanitizeBagDispenser(b.opts.containers?.bagDispenser);
+    const cells = binCellsAt(layout, b);
+    // Height is adjustable. Keep the footprint that fits the bags, and use a printer that fits every piece.
+    for (const h of [...new Set(list.map((bed) => Math.min(bag.heightMm, bed.h)))].sort((a, b) => b - a)) {
+      if (h < BAG_HEIGHT_MIN) continue;
+      const opts = { ...b.opts, containers: { ...b.opts.containers, bagDispenser: { ...bag, heightMm: h } } };
+      if (bedOvershoot(opts, cells, beds) <= EPS) return h === bag.heightMm ? b : { ...b, opts };
+    }
+    return b;
+  }
   if (list.length > 1) {
     if (placedOvershoot(layout, b, list) <= EPS) return b;
     const size = (x: PlacedBin) => {

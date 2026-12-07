@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { lengthFieldText, parseLength, type Units } from '../lib/units';
 import type { PickOption } from '../lib/pickList';
-import { useUnits } from '../state/store';
+import { useStore, useUnits } from '../state/store';
 import { useFind } from './findContext';
 import { SelectButton } from './select';
 
@@ -84,6 +84,7 @@ export function LengthInput({
   hint,
   placeholder,
   allowEmpty = false,
+  onValidityChange,
 }: {
   label: string;
   value: number;
@@ -95,6 +96,8 @@ export function LengthInput({
   placeholder?: string;
   /** Empty text means 0 (e.g. "unknown"). */
   allowEmpty?: boolean;
+  /** Let an action using this value stay disabled while the draft is invalid. */
+  onValidityChange?: (valid: boolean) => void;
 }) {
   const id = useId();
   const app = useUnits();
@@ -102,30 +105,38 @@ export function LengthInput({
   const shown = allowEmpty && !value ? '' : lengthFieldText(value, units, app.precision);
   const [text, setText] = useState(shown);
   const [bad, setBad] = useState(false);
-  useEffect(() => setText(shown), [shown]);
-  const commit = () => {
-    if (allowEmpty && !text.trim()) {
-      setBad(false);
-      onChange(0);
-      return;
-    }
-    const v = parseLength(text, units);
-    if (v === null || v < min || v > max) {
-      setBad(true);
-      return;
-    }
+  useEffect(() => {
+    setText(shown);
     setBad(false);
-    onChange(Math.round(v * 1000) / 1000);
+    onValidityChange?.(true);
+  }, [shown, units, onValidityChange]);
+  const readLength = (draft: string) => {
+    if (allowEmpty && !draft.trim()) return 0;
+    const mm = parseLength(draft, units);
+    return mm !== null && mm >= min && mm <= max ? mm : null;
+  };
+  const commit = () => {
+    // A displayed inch fraction can be rounded. Leave the stored size alone until the text changes.
+    if (text === shown) {
+      setBad(false);
+      return;
+    }
+    const mm = readLength(text);
+    setBad(mm === null);
+    if (mm !== null) onChange(Math.round(mm * 1000) / 1000);
   };
   return (
-    <Field label={label} hint={bad ? <span className="field-error-inline">Try 510.5, 20 1/8 or 1' 8 1/8"</span> : hint} id={id}>
+    <Field label={label} hint={bad ? <span className="field-error-inline">Try 510.5 mm, 20 1/8 in or 2′ 4″ 3/8.</span> : hint} id={id}>
       <div className={`input-wrap ${bad ? 'bad' : ''}`}>
         <input
           id={id}
-          inputMode="decimal"
           value={text}
           placeholder={placeholder}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            const draft = e.target.value;
+            setText(draft);
+            onValidityChange?.(readLength(draft) !== null);
+          }}
           onBlur={commit}
           onKeyDown={(e) => e.key === 'Enter' && commit()}
         />
@@ -297,6 +308,23 @@ export function Toggle({
       </label>
       {hint && <div className="field-hint">{hint}</div>}
     </div>
+  );
+}
+
+/** The same length preference controls the toolbar, drawer editor and project setup. */
+export function LengthUnits({ compact = false }: { compact?: boolean }) {
+  const units = useStore((s) => s.ui.units);
+  return (
+    <Segmented
+      label={compact ? undefined : 'Measurement units'}
+      ariaLabel="Length units"
+      value={units}
+      options={[
+        { value: 'mm', label: compact ? 'mm' : 'Millimeters', title: 'Enter millimeters' },
+        { value: 'in', label: compact ? 'in' : 'Inches', title: 'Enter inches' },
+      ]}
+      onChange={(units) => useStore.getState().setUI({ units })}
+    />
   );
 }
 

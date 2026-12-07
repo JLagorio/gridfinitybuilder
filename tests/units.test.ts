@@ -9,6 +9,11 @@ describe('parseLength (extended)', () => {
     ["1'", 'mm', 304.8],
     ["1' 2 1/2\"", 'mm', 368.3],
     ['1ft 2in', 'mm', 355.6],
+    [`2' 4" 3/8`, 'mm', 720.725],
+    [`2' 4" 3/8`, 'in', 720.725],
+    [`2' 4 3/8"`, 'mm', 720.725],
+    ['2′4″3/8', 'mm', 720.725],
+    ['4" 3/8', 'mm', 111.125],
     ['0.5m', 'in', 500],
     ['44.5 mm', 'in', 44.5],
     ['20,5', 'mm', 20.5],
@@ -21,6 +26,9 @@ describe('parseLength (extended)', () => {
     expect(parseLength('1.5 1/2')).toBeNull();
     expect(parseLength('in')).toBeNull();
     expect(parseLength("1' junk")).toBeNull();
+    expect(parseLength(`2' 4" 3/0`)).toBeNull();
+    expect(parseLength(`2' 4" 3/8 mm`)).toBeNull();
+    expect(parseLength(`2' 4" 3`)).toBeNull();
   });
 });
 
@@ -39,6 +47,7 @@ describe('formatting', () => {
     expect(formatBoth(42, 'in')).toBe('≈1 5/8″ (42 mm)');
   });
   it('field text round-trips', () => {
+    expect(lengthFieldText(720.725, 'mm')).toBe('720.725');
     for (const mm of [511.175, 42, 12.7, 376.5]) {
       for (const u of ['mm', 'in'] as const) expect(parseLength(lengthFieldText(mm, u), u)).toBeCloseTo(mm, 2);
     }

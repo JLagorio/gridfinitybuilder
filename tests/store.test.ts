@@ -77,6 +77,19 @@ describe('drawers', () => {
     expect(s().drawer.width).toBe(333);
     expect(allDrawers(s())[0].bins).toHaveLength(1);
   });
+
+  it('restores a reserved grid strip and drops an invalid strip from an imported drawer', () => {
+    const edgeStrip = { side: 'front' as const, units: 2.5 };
+    s().setDrawer({ halfGrid: true, edgeStrip });
+    const file = JSON.parse(JSON.stringify(projectFile(s())));
+    s().resetAll();
+    s().loadProject(file);
+    expect(s().drawer.edgeStrip).toEqual(edgeStrip);
+    for (const bad of [{ side: 'bottom', units: 2 }, { side: 'left', units: -1 }, null]) {
+      s().loadProject({ app: 'gridfit', drawer: { edgeStrip: bad } });
+      expect(s().drawer.edgeStrip).toBeUndefined();
+    }
+  });
 });
 
 describe('newProject', () => {

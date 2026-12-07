@@ -20,7 +20,7 @@ import { ProjectsMenu } from './components/ProjectsMenu';
 import { DownloadNotice } from './components/DownloadNotice';
 import { FindBox } from './components/FindBox';
 import { useOpenSharedProject } from './components/ShareLink';
-import { Segmented } from './components/fields';
+import { LengthUnits } from './components/fields';
 import { BASEPLATE_COLOR, BIN_COLOR, KEY_COLOR, LABEL_PLATE_COLOR, LID_COLOR, pieceColor } from './components/colors';
 import { binBodyHeight } from './lib/geometry/variants';
 import { LID_SEAT_DROP } from './lib/geometry/lid';
@@ -636,14 +636,7 @@ export default function App() {
               <span className="spinner" /> Building {queue}
             </span>
           )}
-          <Segmented
-            value={ui.units}
-            options={[
-              { value: 'mm', label: 'mm', title: 'Show and enter lengths in millimetres' },
-              { value: 'in', label: 'in', title: 'Show and enter lengths in inches (fractions work: 20 1/8)' },
-            ]}
-            onChange={(units) => state.setUI({ units })}
-          />
+          <LengthUnits compact />
           <span className="chip" title={state.setup.printers ? 'Printers' : 'Printer'}>
             {state.setup.printers ? printerNames(state.setup).map(shortName).join(' + ') : `${printer.name} · ${state.setup.bedW}×${state.setup.bedD}`}
           </span>

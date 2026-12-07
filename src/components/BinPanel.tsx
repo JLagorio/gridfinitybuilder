@@ -41,12 +41,15 @@ import { externalKind, externalSize } from '../lib/external';
 import { isVaseBin } from '../lib/geometry/containers/vase';
 import { HeldOn } from './WallHolds';
 import { printBins } from '../state/printPieces';
+import { AddBagDispensers } from './BagDispensers';
+import { bagFootprintFits } from '../lib/bagFit';
+import { bagFootprint, sanitizeBagDispenser } from '../lib/geometry/containers/bagDispenser';
 
 type FieldProps = { opts: BinOptions; onChange: (p: Partial<BinOptions>) => void };
 
 /** What the bin is: a plain bin, or a drawer unit, parts box, … (containers/). Hidden until a type is registered. */
-function ContainerTypeField({ opts, onChange }: FieldProps) {
-  const defs = containerDefs();
+function ContainerTypeField({ opts, onChange, half, single }: FieldProps & { half: boolean; single: boolean }) {
+  const defs = containerDefs().filter(d => d.kind !== 'bagDispenser' || single || opts.container === 'bagDispenser');
   if (!defs.length) return null;
   const active = activeContainer(opts);
   return (
@@ -55,6 +58,16 @@ function ContainerTypeField({ opts, onChange }: FieldProps) {
       value={active ? active.def.kind : 'bin'}
       options={[{ value: 'bin', label: 'Bin' }, ...defs.map((d) => ({ value: d.kind, label: d.label }))]}
       onChange={(container) => {
+        if (container === 'bagDispenser') {
+          if (!single) return;
+          const bag = sanitizeBagDispenser(opts.containers?.bagDispenser);
+          const footprint = bagFootprint(bag.bagSize);
+          const per = half ? 2 : 1;
+          const sideways = opts.unitsY > opts.unitsX;
+          onChange({ container, unitsX: per * (sideways ? footprint.unitsY : footprint.unitsX),
+            unitsY: per * (sideways ? footprint.unitsX : footprint.unitsY) });
+          return;
+        }
         // Some types need more height than a bin (drawers): start them tall enough.
         const min = defs.find((d) => d.kind === container)?.minHeightUnits ?? 0;
         onChange({ container: container === 'bin' ? undefined : container, ...(opts.heightUnits < min ? { heightUnits: min } : {}) });
@@ -270,6 +283,10 @@ export function BinPanel({ job }: { job: PrintJob }) {
     }
     if (p.unitsX !== undefined || p.unitsY !== undefined) {
       const r = { x: sel.x, y: sel.y, w: p.unitsX ?? sel.opts.unitsX, d: p.unitsY ?? sel.opts.unitsY };
+      if (!bagFootprintFits(job.layout, next.opts, r.x, r.y)) {
+        setSizeError('This dispenser needs full-size cells for its reference footprint. Move it to a clear area first.');
+        return;
+      }
       if (!canPlace(withBlocked(bins, job.layout.mask), r, nx, ny, sel.id)) {
         setSizeError('No room to grow that way — move the bin or clear neighbours first.');
         return;
@@ -332,7 +349,8 @@ export function BinPanel({ job }: { job: PrintJob }) {
   const container = activeContainer(opts);
   const stacked = !!one && (!!one.on || bins.some((b) => b.on === one.id));
   // Vase-mode bins don't stretch: one wall can't print the overhang.
-  const stretchable = !!one && !isVaseBin(one.opts) && (hasStretch(one.stretch) || STRETCH_SIDES.some((k) => job.layout.margins[k] >= 0.5));
+  const stretchable = !!one && one.opts.container !== 'bagDispenser' && !isVaseBin(one.opts)
+    && (hasStretch(one.stretch) || STRETCH_SIDES.some((k) => job.layout.margins[k] >= 0.5));
   const toolBin = !!sel && (sel.opts.interior === 'cutouts' || usesToolCompartments(sel.opts));
 
   const layout = (
@@ -347,6 +365,9 @@ export function BinPanel({ job }: { job: PrintJob }) {
           Clear all
         </button>
       </div>
+      <Find id="add-bags">
+        <AddBagDispensers layout={job.layout} />
+      </Find>
       {/* Bins from elsewhere (lib/external.ts): ones you already have, and STL / 3MF downloads. */}
       <Find id="external">
         <div className="button-row">
@@ -405,9 +426,9 @@ export function BinPanel({ job }: { job: PrintJob }) {
           <BinPresets />
         </Find>
         <Find id="type">
-          <ContainerTypeField opts={opts} onChange={onChange} />
+          <ContainerTypeField opts={opts} onChange={onChange} half={half} single={!!one} />
         </Find>
-        {one && (
+        {one && opts.container !== 'bagDispenser' && (
           <Find id="size">
             {half ? (
               <div className="row2">
@@ -422,7 +443,7 @@ export function BinPanel({ job }: { job: PrintJob }) {
             )}
           </Find>
         )}
-        <Find id="height">{container ? <ContainerHeight opts={opts} onChange={onChange} /> : <HeightField opts={opts} onChange={onChange} cells={cells} />}</Find>
+        {opts.container !== 'bagDispenser' && <Find id="height">{container ? <ContainerHeight opts={opts} onChange={onChange} /> : <HeightField opts={opts} onChange={onChange} cells={cells} />}</Find>}
         {!container && <MoreInAll ids={[['height-mode', opts.heightMode !== 'units']]} />}
         <Find id="bin-colour" set={opts.colour !== undefined}>
           <BinColourField opts={opts} onChange={onChange} />
@@ -432,7 +453,11 @@ export function BinPanel({ job }: { job: PrintJob }) {
 
       {/* Keyed by bin, so each bin's groups decide afresh whether they start open. */}
       <Fragment key={sel?.id ?? 'new'}>
-        {container ? (
+        {many && opts.container === 'bagDispenser' ? (
+          <Section find="container" title="Zip bag dispenser">
+            <p className="field-hint">Select one dispenser to edit its bag size, height and floor.</p>
+          </Section>
+        ) : container ? (
           <ContainerSection opts={opts} onChange={onChange} cells={cells} />
         ) : (
           <>
@@ -508,9 +533,9 @@ export function BinPanel({ job }: { job: PrintJob }) {
           <Section find="actions" title={many ? `These ${selIds.length} bins` : 'This bin'}>
             <div className="button-row">
               <button onClick={() => duplicateSelection()}>Duplicate</button>
-              <button onClick={() => setNewBin({ ...sel.opts })} title="New bins you draw will use these settings">
+              {sel.opts.container !== 'bagDispenser' && <button onClick={() => setNewBin({ ...sel.opts })} title="New bins you draw will use these settings">
                 Use for new bins
-              </button>
+              </button>}
               <SaveToMyBinsButton />
               <button className="danger" onClick={() => removeSelection()}>
                 Delete
@@ -524,7 +549,7 @@ export function BinPanel({ job }: { job: PrintJob }) {
               </button>
             </div>
             <SaveToMyBinsForm />
-            {one && (
+            {one && opts.container !== 'bagDispenser' && (
               <div className="field">
                 <span className="field-label">{busy ? 'Building…' : 'Download this bin'}</span>
                 <div className="button-row download-row">
@@ -564,19 +589,19 @@ function TooBigNotice({ bin, layout, bed, printerName }: { bin: PlacedBin; layou
   const updateBin = useStore((s) => s.updateBin);
   const problem = bedProblem(bin.opts, binCellsAt(layout, bin), bed, (mm) => fmt(mm));
   if (!problem) return null;
+  const fit = shrinkToBed(layout, bin, bed);
   const shrink = () => {
-    const fit = shrinkToBed(layout, bin, bed);
     updateBin(bin.id, {
-      opts: { unitsX: fit.opts.unitsX, unitsY: fit.opts.unitsY, heightUnits: fit.opts.heightUnits, heightMode: fit.opts.heightMode },
+      opts: fit.opts,
       ...(fit.stretch !== bin.stretch ? { stretch: fit.stretch ?? null } : {}),
     });
   };
   return (
     <div className="field-error too-big" role="alert">
       <b>Too big for {printerName ? `the ${printerName}` : 'every printer'}.</b> {problem} It won’t be printed until it fits.{' '}
-      <button className="link" onClick={shrink}>
+      {fit === bin && bin.opts.container === 'bagDispenser' ? 'Choose a printer that fits its pieces.' : <button className="link" onClick={shrink}>
         Shrink to fit
-      </button>
+      </button>}
     </div>
   );
 }

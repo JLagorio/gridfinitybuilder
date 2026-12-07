@@ -65,6 +65,8 @@ describe('panel search index', () => {
       ['scoop', ['scoop']],
       ['pocket', ['interior', 'pockets', 'lid']],
       ['divider', ['compartments', 'rails']],
+      ['fitted compartments', ['comp-divide']],
+      ['leftover', ['comp-divide']],
       ['wall', ['walls', 'compartments', 'front-label']],
       ['lid', ['lip', 'lid', 'slide-lid']],
       ['feet', ['base-feet']],
@@ -99,6 +101,7 @@ describe('panel search index', () => {
   });
 
   it('finds drawer and print settings', () => {
+    expect(hits(DRAWER_INDEX, 'drawer inches')).toContain('drawer-size');
     expect(hits(DRAWER_INDEX, 'magnet')).toEqual(['bp-magnets']);
     expect(hits(DRAWER_INDEX, 'screw')).toEqual(expect.arrayContaining(['bp-screws', 'bp-connectors']));
     expect(hits(DRAWER_INDEX, 'half')).toEqual(expect.arrayContaining(['half-grid']));

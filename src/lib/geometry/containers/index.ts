@@ -10,3 +10,4 @@ import './box';
 import './hopper';
 import './rack';
 import './dispenser';
+import './bagDispenser';

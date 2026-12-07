@@ -1,6 +1,8 @@
 import type { BinOptions } from './geometry/bin';
 import type { PlacedBin } from './project';
 import { binRect, canPlace, type CellRect } from './bins';
+import { bagFootprintFits } from './bagFit';
+import type { GridLayout } from './layout/drawer';
 
 /** Bins never get wider or deeper than this (see sanitizeBin). */
 export const MAX_BIN_UNITS = 12;
@@ -16,11 +18,14 @@ export function groupBounds(bins: Pick<PlacedBin, 'x' | 'y' | 'opts'>[]): CellRe
 }
 
 /** True if the bins can all shift by (dx, dy) together; they never block each other. */
-export function canMoveGroup(all: PlacedBin[], ids: readonly string[], dx: number, dy: number, nx: number, ny: number) {
+export function canMoveGroup(all: PlacedBin[], ids: readonly string[], dx: number, dy: number, layout: GridLayout) {
   const set = new Set(ids);
   const rest = all.filter((b) => !set.has(b.id));
   const moving = all.filter((b) => set.has(b.id));
-  return moving.length > 0 && moving.every((b) => canPlace(rest, { ...binRect(b), x: b.x + dx, y: b.y + dy }, nx, ny));
+  return moving.length > 0 && moving.every((b) => {
+    const r = { ...binRect(b), x: b.x + dx, y: b.y + dy };
+    return canPlace(rest, r, layout.nx, layout.ny) && bagFootprintFits(layout, b.opts, r.x, r.y);
+  });
 }
 
 /** Copied bins, relative to the front-left corner of their group. */
@@ -52,8 +57,11 @@ export function toClip(bins: PlacedBin[]): ClipBin[] {
   }));
 }
 
-export function clipFits(all: PlacedBin[], clip: ClipBin[], x: number, y: number, nx: number, ny: number) {
-  return clip.every((c) => canPlace(all, { x: x + c.dx, y: y + c.dy, w: c.opts.unitsX, d: c.opts.unitsY }, nx, ny));
+export function clipFits(all: PlacedBin[], clip: ClipBin[], x: number, y: number, layout: GridLayout) {
+  return clip.every((c) => {
+    const r = { x: x + c.dx, y: y + c.dy, w: c.opts.unitsX, d: c.opts.unitsY };
+    return canPlace(all, r, layout.nx, layout.ny) && bagFootprintFits(layout, c.opts, r.x, r.y);
+  });
 }
 
 /**
@@ -63,13 +71,12 @@ export function clipFits(all: PlacedBin[], clip: ClipBin[], x: number, y: number
 export function findSpot(
   all: PlacedBin[],
   clip: ClipBin[],
-  nx: number,
-  ny: number,
+  layout: GridLayout,
   prefer: [number, number][] = [],
 ): [number, number] | null {
   if (!clip.length) return null;
-  for (const [x, y] of prefer) if (clipFits(all, clip, x, y, nx, ny)) return [x, y];
-  for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) if (clipFits(all, clip, x, y, nx, ny)) return [x, y];
+  for (const [x, y] of prefer) if (clipFits(all, clip, x, y, layout)) return [x, y];
+  for (let y = 0; y < layout.ny; y++) for (let x = 0; x < layout.nx; x++) if (clipFits(all, clip, x, y, layout)) return [x, y];
   return null;
 }
 

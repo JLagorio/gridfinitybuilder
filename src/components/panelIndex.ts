@@ -21,6 +21,7 @@ export const BIN_INDEX: FindEntry[] = [
     words: ['draw', 'fill', 'empty', 'fill from a list', 'list', 'autofill', 'clear all', 'remove', 'count', 'how many', 'bins in this drawer'],
     children: [
       // ExternalBins.tsx (lib/external.ts): placeholders and imported meshes.
+      { id: 'add-bags', title: 'Add bag dispensers', words: ['ziplock', 'ziploc', 'zip bag', 'snack', 'sandwich', 'quart', 'gallon', 'bag organizer'] },
       {
         id: 'external',
         title: 'Bins from elsewhere',
@@ -70,6 +71,7 @@ export const BIN_INDEX: FindEntry[] = [
       'drawer unit', 'drawers', 'chest', 'pull', 'knob', 'stop', 'parts box', 'box', 'lid', 'hinge', 'latch', 'magnet', 'snap',
       'hopper', 'slope', 'front lip', 'tool rack', 'screwdriver', 'hex key', 'allen', 'file', 'plier', 'wrench', 'spanner', 'lean',
       'engrave', 'dispenser', 'battery', 'coin cell', 'tape', 'zip tie', 'magazine', 'compartments', 'scoop', 'label', 'columns', 'rows',
+      'zip bag', 'ziplock', 'ziploc', 'snack', 'sandwich', 'quart', 'gallon', 'overall height', 'reduced filament', 'bag size',
     ],
   },
   // BinPanel + CompartmentFields: what the bin holds inside.
@@ -116,7 +118,7 @@ export const BIN_INDEX: FindEntry[] = [
         children: [
           { id: 'comp-split', title: 'Columns and rows', words: ['columns', 'rows', 'grid', 'equal'] },
           { id: 'comp-presets', title: 'Layout presets', words: ['preset', 'half', 'quarters', 'screw sorter', 'tool tray', 'big and small'] },
-          { id: 'comp-divide', title: 'Divide', words: ['split', 'equal', 'ratio', 'min size', 'parts', 'auto divide'], basic: false },
+          { id: 'comp-divide', title: 'Divide', words: ['split', 'equal', 'ratio', 'min size', 'parts', 'auto divide', 'fitted compartments', 'clear width', 'clear depth', 'leftover', 'remainder'], basic: false },
           {
             id: 'comp-edit',
             title: 'Selected wall or compartment',
@@ -300,7 +302,7 @@ export const DRAWER_INDEX: FindEntry[] = [
         ],
       },
       { id: 'drawer-name', title: 'Name', words: ['name', 'rename', 'title'] },
-      { id: 'drawer-size', title: 'Size', words: ['size', 'width', 'depth', 'measure', 'inside', 'grid units', 'size from', 'not square', 'samples'] },
+      { id: 'drawer-size', title: 'Size', words: ['size', 'width', 'depth', 'measure', 'inside', 'grid units', 'size from', 'not square', 'samples', 'inches', 'feet', 'mm'] },
       { id: 'drawer-height', title: 'Inside height', words: ['height', 'tall', 'deep', 'tallest bin', 'clearance above'] },
       { id: 'inch-precision', title: 'Show inches to', when: 'with lengths in inches', words: ['inch', 'inches', 'fraction', 'decimal', '1/16', '1/32'] },
     ],
@@ -311,6 +313,7 @@ export const DRAWER_INDEX: FindEntry[] = [
     words: [],
     children: [
       { id: 'leftover', title: 'Leftover space', words: ['margin', 'gap', 'edge', 'solid', 'half cells', 'partial cells', 'spacer strips', 'fill', 'narrowest'] },
+      { id: 'edge-strip', title: 'Reserve an edge strip', when: 'with Drawer size and Solid leftover space', words: ['fitted columns', 'fitted rows', 'remainder', 'dead space', 'solid', 'margin', 'left', 'right', 'front', 'back'] },
       {
         id: 'blocked',
         title: 'Blocked cells',

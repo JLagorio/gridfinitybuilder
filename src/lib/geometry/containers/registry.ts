@@ -12,10 +12,10 @@
 import type { MeshData, Wasm } from '../kernel';
 import type { BinCells, BinOptions } from '../bin';
 
-export type ContainerKind = 'bin' | 'vase' | 'drawers' | 'box' | 'hopper' | 'rack' | 'dispenser';
+export type ContainerKind = 'bin' | 'vase' | 'drawers' | 'box' | 'hopper' | 'rack' | 'dispenser' | 'bagDispenser';
 export type ContainerType = Exclude<ContainerKind, 'bin'>;
 
-export const CONTAINER_KINDS: readonly ContainerKind[] = ['bin', 'vase', 'drawers', 'box', 'hopper', 'rack', 'dispenser'];
+export const CONTAINER_KINDS: readonly ContainerKind[] = ['bin', 'vase', 'drawers', 'box', 'hopper', 'rack', 'dispenser', 'bagDispenser'];
 
 /** An extra printed part of a container (a drawer, a lid, a follower…). */
 export interface ContainerPart {
@@ -52,6 +52,8 @@ export interface ContainerDef<O = unknown> {
   key(o: O): string;
   /** Overall height of the main body, mm, from the bottom of the feet. */
   height(bin: BinOptions, o: O): number;
+  /** Printed footprint of the main piece when the body is split. Its minimum corner stays at the bin origin. */
+  bodyPrintSize?(bin: BinOptions, o: O, cells: BinCells): { w: number; d: number };
   /** Height with its parts in place (a closed lid), for the drawer-height check; defaults to `height`. */
   closedHeight?(bin: BinOptions, o: O): number;
   /**

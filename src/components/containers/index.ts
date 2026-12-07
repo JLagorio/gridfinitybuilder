@@ -6,3 +6,4 @@ import './BoxFields';
 import './HopperFields';
 import './RackFields';
 import './DispenserFields';
+import './BagDispenserFields';

@@ -7,6 +7,7 @@
  * nearest free spot. Stacked bins follow the floor bin they stand on.
  */
 import { MAX_CELLS } from '../geometry/placement';
+import { bagGridFootprint, bagFootprintFits } from '../bagFit';
 import { canPlace, withBlocked, type CellRect } from '../bins';
 import type { PlacedBin } from '../project';
 import { alignStacks, stacksOf } from '../stacking';
@@ -87,15 +88,15 @@ export function convertMask(from: GridLayout, to: GridLayout): string[] {
 }
 
 /** Free spot for a w × d rect nearest (x, y), or null. */
-function nearestFree(taken: PlacedBin[], w: number, d: number, x: number, y: number, nx: number, ny: number): CellRect | null {
+function nearestFree(taken: PlacedBin[], w: number, d: number, x: number, y: number, layout: GridLayout, bag?: PlacedBin['opts']): CellRect | null {
   let best: CellRect | null = null;
   let bd = Infinity;
-  for (let j = 0; j + d <= ny; j++) {
-    for (let i = 0; i + w <= nx; i++) {
+  for (let j = 0; j + d <= layout.ny; j++) {
+    for (let i = 0; i + w <= layout.nx; i++) {
       const dist = Math.abs(i - x) + Math.abs(j - y);
       if (dist >= bd) continue;
       const r = { x: i, y: j, w, d };
-      if (canPlace(taken, r, nx, ny)) {
+      if (canPlace(taken, r, layout.nx, layout.ny) && (!bag || bagFootprintFits(layout, bag, i, j))) {
         best = r;
         bd = dist;
       }
@@ -124,8 +125,12 @@ export function switchHalfGrid(drawer: DrawerInput, bins: PlacedBin[], on: boole
   const stacks = stacksOf(bins);
   for (const b of order) {
     if (stacks.level.get(b.id)) continue;
-    const [x, w] = snapSpan(from.xs, from.pitchX, to.xs, to.pitchX, b.x, b.opts.unitsX, max);
-    const [y, d] = snapSpan(from.ys, from.pitchY, to.ys, to.pitchY, b.y, b.opts.unitsY, max);
+    const [x, snappedW] = snapSpan(from.xs, from.pitchX, to.xs, to.pitchX, b.x, b.opts.unitsX, max);
+    const [y, snappedD] = snapSpan(from.ys, from.pitchY, to.ys, to.pitchY, b.y, b.opts.unitsY, max);
+    const dispenser = stacks.columns.get(b.id)?.find((member) => member.opts.container === 'bagDispenser');
+    const bag = dispenser && { ...dispenser.opts, ...bagGridFootprint(dispenser.opts, on) };
+    const w = bag?.unitsX ?? snappedW;
+    const d = bag?.unitsY ?? snappedD;
     // Same size in mm (to the nearest cell)? Then only the grid moved under it.
     const mm = (l: GridLayout, r: CellRect) => [
       cellEdge(l.xs, r.x + r.w, l.pitchX) - cellEdge(l.xs, r.x, l.pitchX),
@@ -137,9 +142,9 @@ export function switchHalfGrid(drawer: DrawerInput, bins: PlacedBin[], on: boole
       const [nw, nd] = mm(to, r);
       return Math.abs(nw - ow) > 1 || Math.abs(nd - od) > 1;
     })();
-    if (!canPlace(taken, r, to.nx, to.ny)) {
+    if (!canPlace(taken, r, to.nx, to.ny) || (bag && !bagFootprintFits(to, bag, x, y))) {
       // Nearest free spot of the same size, then smaller, then 1 × 1; as a last resort it stays (and shows as a clash).
-      const sizes: [number, number][] = [
+      const sizes: [number, number][] = bag ? [[w, d]] : [
         [w, d],
         [w - 1, d],
         [w, d - 1],
@@ -148,7 +153,7 @@ export function switchHalfGrid(drawer: DrawerInput, bins: PlacedBin[], on: boole
       ];
       const spot = sizes
         .filter(([sw, sd]) => sw >= 1 && sd >= 1)
-        .reduce<CellRect | null>((found, [sw, sd]) => found ?? nearestFree(taken, sw, sd, x, y, to.nx, to.ny), null);
+        .reduce<CellRect | null>((found, [sw, sd]) => found ?? nearestFree(taken, sw, sd, x, y, to, bag), null);
       if (spot) r = spot;
       changed = true;
     }

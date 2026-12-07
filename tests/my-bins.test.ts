@@ -24,6 +24,7 @@ import {
   cleanLibrary,
   entryFingerprint,
   entryMatches,
+  entrySummary,
   libraryData,
   mergeLibrary,
   planPlacement,
@@ -236,6 +237,19 @@ describe('My bins versions', () => {
 });
 
 describe('placing from My bins', () => {
+  it('keeps a saved bag dispenser on full-size cells and refuses a printer too small for its parts', () => {
+    const entry: LibraryEntry = { id: 'bags', name: 'Quart bags', saved: 0, bins: [{ dx: 0, dy: 0, opts: {
+      ...DEFAULT_BIN, unitsX: 5, unitsY: 2, container: 'bagDispenser', containers: { bagDispenser: { bagSize: 'quart', heightMm: 73 } },
+    } }] };
+    expect(entrySummary(entry)).toContain('73 mm');
+    const full = { ...s().drawer, mode: 'grid' as const, gridX: 5, gridY: 2 };
+    const target = { layout: computeLayout(full), bed: { w: 240, d: 240, h: 240 }, bins: [] };
+    const smallEdge = { ...target, layout: { ...target.layout, xs: [0, 15, 57, 99, 141, 183] } };
+    expect(planPlacement(entry, smallEdge, [0, 0])).toHaveProperty('error');
+    expect(planPlacement(entry, { ...target, bed: { w: 120, d: 120, h: 240 } })).toHaveProperty('error');
+    expect(planPlacement(entry, target)).toMatchObject({ bins: [{ opts: { unitsX: 5, unitsY: 2, container: 'bagDispenser' } }] });
+  });
+
   it('round-trips a bin: the copy in a new project builds the same bin, lid and contents', () => {
     const id = addRich(3, 2);
     const before = bin(id);

@@ -2,6 +2,7 @@ import { DEFAULT_BIN, MIN_HEIGHT_UNITS, binLayout, sanitizeBin, type BinOptions 
 import { binBodyHeight, heightMmFor } from './geometry/variants';
 import { HEIGHT_UNIT } from './geometry/spec';
 import { activeContainer } from './geometry/containers';
+import { sanitizeBagDispenser } from './geometry/containers/bagDispenser';
 import { findPocketPreset, presetFields } from './geometry/pocketPresets';
 import { freshTop, unitsToCover } from './geometry/itemHeight';
 import { contentsFragment } from './geometry/labelContents';
@@ -63,6 +64,10 @@ export function applyTemplate(t: BinTemplate, target: Pick<BinOptions, 'unitsX' 
 
 /** One-line description: "3u · lip · magnets · 2×1 compartments". */
 export function templateSummary(o: BinOptions): string {
+  if (o.container === 'bagDispenser') {
+    const bag = sanitizeBagDispenser(o.containers?.bagDispenser);
+    return `${bag.bagSize} bag dispenser · ${bag.heightMm} mm · ${bag.reducedFilament ? 'perforated' : 'solid'} floor`;
+  }
   const parts = [o.heightMode && o.heightMode !== 'units' ? `${heightMmFor(o, 'external')} mm` : `${o.heightUnits}u`];
   if (o.base && o.base !== 'standard') parts.push(`${o.base} base`);
   if (o.lip) parts.push(o.lipStyle === 'reduced' ? 'reduced lip' : 'lip');

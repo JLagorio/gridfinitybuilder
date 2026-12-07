@@ -6,6 +6,10 @@ import { binSeatHeight } from '../lib/geometry/baseplate';
 import { placedOvershoot, shrinkToBed, usableBeds } from '../lib/bedfit';
 import type { PlacedBin } from '../lib/project';
 import { alignStacks } from '../lib/stacking';
+import { bagFootprintFits } from '../lib/bagFit';
+import { planBagPlacement } from '../lib/bagPlacement';
+import { sanitizeBagDispenser } from '../lib/geometry/containers/bagDispenser';
+import { selectBins } from './selection';
 
 /** Bin template library actions. Templates live in the store, so they're saved, shared in files and undoable. */
 
@@ -28,16 +32,28 @@ export function deleteTemplate(id: string) {
   useStore.setState({ templates: state().templates.filter((t) => t.id !== id) });
 }
 
-/** Newly drawn bins get the template's settings. */
+/** Ordinary templates set drawing defaults. A bag template places its fixed-size dispenser as one undo step. */
 export function applyTemplateToNew(id: string) {
   const t = find(id);
-  if (t) useStore.setState({ newBin: applyTemplate(t, state().newBin) });
+  if (!t) return;
+  const s = state();
+  if (t.opts.container === 'bagDispenser') {
+    const bag = sanitizeBagDispenser(t.opts.containers?.bagDispenser);
+    const plan = planBagPlacement(computeLayout(s.drawer), s.bins, bag.bagSize, bag.heightMm, bag.reducedFilament, usableBeds(s.setup));
+    if (plan.error) return plan.error;
+    const ids = s.addBins(plan.bins.map(b => ({ ...b, opts: applyTemplate(t, b.opts) })));
+    if (ids.length) selectBins(ids);
+    return;
+  }
+  useStore.setState({ newBin: applyTemplate(t, s.newBin) });
 }
 
 /** What applying settings to bins did: how many bins changed, and how many were cut down to fit the printer. */
 export interface ApplyReport {
   changed: number;
   shrunk: number;
+  /** Selected bins whose footprint or printer cannot take the bag dispenser. */
+  incompatible?: number;
 }
 
 /**
@@ -51,13 +67,21 @@ function setBinOpts(binIds: string[], next: (b: PlacedBin) => BinOptions): Apply
   const layout = computeLayout(s.drawer);
   const bed = usableBeds(s.setup);
   const report: ApplyReport = { changed: 0, shrunk: 0 };
+  const incompatible = (b: PlacedBin) => {
+    report.incompatible = (report.incompatible ?? 0) + 1;
+    return b;
+  };
   const apply = (b: PlacedBin): PlacedBin => {
     const out = { ...b, opts: next(b) };
     if (JSON.stringify(out.opts) === JSON.stringify(b.opts)) return b;
+    const bag = out.opts.container === 'bagDispenser';
+    if (bag && !bagFootprintFits(layout, out.opts, out.x, out.y)) return incompatible(b);
+    const tolerance = bag ? 0 : placedOvershoot(layout, b, bed);
+    const fit = placedOvershoot(layout, out, bed) > tolerance + 1e-6 ? shrinkToBed(layout, out, bed) : out;
+    if (bag && placedOvershoot(layout, fit, bed) > 1e-6) return incompatible(b);
     report.changed++;
-    if (placedOvershoot(layout, out, bed) <= placedOvershoot(layout, b, bed) + 1e-6) return out;
-    report.shrunk++;
-    return shrinkToBed(layout, out, bed);
+    if (fit !== out) report.shrunk++;
+    return fit;
   };
   // Bins from elsewhere (lib/external.ts) have none of these settings.
   const bins = s.bins.map((b) => (set.has(b.id) && !b.external ? apply(b) : b));
@@ -69,7 +93,7 @@ function setBinOpts(binIds: string[], next: (b: PlacedBin) => BinOptions): Apply
 export function applyTemplateToBins(id: string, binIds: string[]) {
   const t = find(id);
   if (!t || !binIds.length) return;
-  setBinOpts(binIds, (b) => applyTemplate(t, b.opts));
+  return setBinOpts(binIds, (b) => applyTemplate(t, b.opts));
 }
 
 /** How tall the active drawer lets a bin be (its inside height, when set). */

@@ -9,7 +9,7 @@ import { useStore } from '../state/store';
 import type { LibraryProject } from '../lib/projectLibrary';
 import { computeLayout } from '../lib/layout/drawer';
 import { DEFAULT_BIN } from '../lib/geometry/bin';
-import { LengthInput, NumberInput, Select, TextInput, Toggle } from './fields';
+import { LengthInput, LengthUnits, NumberInput, Select, TextInput, Toggle } from './fields';
 import { Combobox } from './combobox';
 import { PRINTER_OPTIONS } from './PrinterFields';
 import { downloadBytes } from '../worker/client';
@@ -129,6 +129,12 @@ export function ProjectSetup() {
   const [width, setWidth] = useState(300);
   const [depth, setDepth] = useState(240);
   const [height, setHeight] = useState(60);
+  const [validBedX, setValidBedX] = useState(true);
+  const [validBedY, setValidBedY] = useState(true);
+  const [validBedZ, setValidBedZ] = useState(true);
+  const [validWidth, setValidWidth] = useState(true);
+  const [validDepth, setValidDepth] = useState(true);
+  const [validHeight, setValidHeight] = useState(true);
   const [gx, setGx] = useState(6);
   const [gy, setGy] = useState(5);
   const [first, setFirst] = useState(true);
@@ -137,6 +143,9 @@ export function ProjectSetup() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const { busy, error } = useProjects();
   const working = busy || loading;
+  const validPrinter = printer !== 'custom' || (validBedX && validBedY && validBedZ);
+  const validDimensions = kind === 'standalone' ||
+    ((kind === 'bins' || (validWidth && validDepth)) && (kind === 'skadis' || validHeight));
   const wallBin = kind === 'standalone' && standaloneWall(system);
   const create = async () => {
     setLoading(true);
@@ -185,14 +194,25 @@ export function ProjectSetup() {
         <TextInput label="Project name" value={name} onChange={setName} />
         <Select label="What are you making?" value={kind} options={[{ value: 'drawer', label: 'A drawer with a baseplate and bins' }, { value: 'standalone', label: 'Standalone bins or wall attachments' }, { value: 'bins', label: 'Bins for a baseplate I already have' }, { value: 'skadis', label: 'A Skådis wall board' }]} onChange={(v) => setKind(v as typeof kind)} />
         <Combobox label="Your printer" value={printer} options={PRINTER_OPTIONS} onChange={setPrinter} />
-        {printer === 'custom' && <div className="row3"><LengthInput label="Bed X" value={bed.w} min={80} max={1000} onChange={(w) => setBed({ ...bed, w })} /><LengthInput label="Bed Y" value={bed.d} min={80} max={1000} onChange={(d) => setBed({ ...bed, d })} /><LengthInput label="Max Z" value={bed.h} min={20} max={1000} onChange={(h) => setBed({ ...bed, h })} /></div>}
+        {printer === 'custom' && <>
+          <LengthUnits />
+          <div className="row3">
+            <LengthInput label="Bed X" value={bed.w} min={80} max={1000} onChange={(w) => setBed({ ...bed, w })} onValidityChange={setValidBedX} />
+            <LengthInput label="Bed Y" value={bed.d} min={80} max={1000} onChange={(d) => setBed({ ...bed, d })} onValidityChange={setValidBedY} />
+            <LengthInput label="Max Z" value={bed.h} min={20} max={1000} onChange={(h) => setBed({ ...bed, h })} onValidityChange={setValidBedZ} />
+          </div>
+        </>}
       </>}
       {step === 1 && <>
         {kind === 'standalone' ? <StandaloneSystemFields system={system} onChange={setSystem} /> : <>
-          <p>{kind === 'skadis' ? 'Measure the clear space on the wall.' : kind === 'bins' ? 'Count the 42 mm cells in your existing baseplate.' : 'Measure inside the drawer at its narrowest points. Extra measurements can be added later.'}</p>
+          <p>{kind === 'skadis' ? 'Measure the clear space on the wall.' : kind === 'bins' ? 'Count the 42 mm cells in your existing baseplate.' : 'Measure inside the drawer at its narrowest points. Enter mm, inches, or feet and inches (e.g. 2′ 4″ 3/8).'}</p>
+          <LengthUnits />
           {kind === 'bins' ? <div className="row2"><NumberInput label="Cells across" value={gx} min={1} max={100} step={1} suffix="cells" onChange={setGx} /><NumberInput label="Cells deep" value={gy} min={1} max={100} step={1} suffix="cells" onChange={setGy} /></div>
-            : <div className="row2"><LengthInput label="Inside width" value={width} min={50} max={3000} onChange={setWidth} /><LengthInput label={kind === 'skadis' ? 'Wall height' : 'Inside depth'} value={depth} min={50} max={3000} onChange={setDepth} /></div>}
-          {kind !== 'skadis' && <LengthInput label="Inside height" value={height} min={20} max={1000} onChange={setHeight} hint="From the drawer floor to the underside of whatever is above it." />}
+            : <div className="row2">
+                <LengthInput label="Inside width" value={width} min={50} max={3000} onChange={setWidth} onValidityChange={setValidWidth} />
+                <LengthInput label={kind === 'skadis' ? 'Wall height' : 'Inside depth'} value={depth} min={50} max={3000} onChange={setDepth} onValidityChange={setValidDepth} />
+              </div>}
+          {kind !== 'skadis' && <LengthInput label="Inside height" value={height} min={20} max={1000} onChange={setHeight} onValidityChange={setValidHeight} hint="From the drawer floor to the underside of whatever is above it." />}
         </>}
       </>}
       {step === 2 && <>
@@ -201,7 +221,7 @@ export function ProjectSetup() {
         <p className="muted small">Your current project stays in the project library.</p>
       </>}
       {(error || loadError) && <p role="alert" className="project-warning">{loadError ?? error}</p>}
-      <div className="button-row project-setup-nav"><button onClick={dismissProjectSetup} disabled={working}>Skip setup</button>{step > 0 && <button disabled={working} onClick={() => setStep(step - 1)}>Back</button>}{step < 2 ? <button onClick={() => setStep(step + 1)}>Next</button> : <button disabled={working} onClick={() => void create()}>{working ? 'Saving…' : 'Create project'}</button>}</div>
+      <div className="button-row project-setup-nav"><button onClick={dismissProjectSetup} disabled={working}>Skip setup</button>{step > 0 && <button disabled={working} onClick={() => setStep(step - 1)}>Back</button>}{step < 2 ? <button disabled={step === 0 ? !validPrinter : !validDimensions} onClick={() => setStep(step + 1)}>Next</button> : <button disabled={working} onClick={() => void create()}>{working ? 'Saving…' : 'Create project'}</button>}</div>
     </>}
   </Dialog>;
 }

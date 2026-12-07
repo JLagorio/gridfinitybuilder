@@ -221,6 +221,18 @@ describe('half-unit bins', () => {
 });
 
 describe('switching the half grid', () => {
+  it('retains a dispenser and its stack at native size when the coarser grid has no supported spot', () => {
+    const drawer: DrawerInput = { ...DEFAULT_DRAWER, mode: 'grid', gridX: 5.5, gridY: 2, halfGrid: true, mask: ['0,0'] };
+    const base = bin('base', 1, 0, 10, 4);
+    const bag = bin('bag', 1, 0, 10, 4, { on: 'base', opts: { ...base.opts, container: 'bagDispenser' } });
+    const switched = switchHalfGrid(drawer, [base, bag], false);
+    expect(switched.bins.map((b) => [b.id, b.opts.unitsX, b.opts.unitsY])).toEqual([['base', 5, 2], ['bag', 5, 2]]);
+    expect(switched.bins[1].on).toBe('base');
+    expect(switched.adjusted).toBe(1);
+    const back = switchHalfGrid(switched.drawer, switched.bins, true);
+    expect(back.bins[1].opts).toMatchObject({ unitsX: 10, unitsY: 4, container: 'bagDispenser' });
+  });
+
   it('doubles positions, sizes and blocked cells, and halves them back exactly', () => {
     const drawer = { ...REF, mask: ['5,5'] };
     const bins = [bin('a', 0, 0, 2, 1), bin('b', 3, 2, 1, 3, { stretch: { left: 2 } }), bin('c', 11, 7, 1, 1)];

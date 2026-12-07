@@ -10,7 +10,7 @@
  * (no other bin is beside a bin on its outside) or past the drawer.
  */
 import { BASE_TOP, GRID } from '../geometry/spec';
-import { STRETCH_SIDES, cleanStretch, type BinStretch, type StretchSide } from '../geometry/placement';
+import { MAX_STRETCH, STRETCH_SIDES, cleanStretch, type BinStretch, type StretchSide } from '../geometry/placement';
 import type { GridLayout } from './drawer';
 
 /** What a placed bin needs here (PlacedBin has all of it). */
@@ -31,9 +31,9 @@ const floor2 = (v: number) => Math.floor(v * 100 + 1e-6) / 100;
 /** How far the bin's body can reach on each side: to the plate edge where it touches the grid edge, else 0. */
 export function stretchRoom(layout: GridLayout, b: StretchBin): BinStretch {
   // A vase-mode bin's single wall can't print an overhang (geometry/containers/vase.ts).
-  if (b.opts.container === 'vase') return { left: 0, right: 0, front: 0, back: 0 };
+  if (b.opts.container === 'vase' || b.opts.container === 'bagDispenser') return { left: 0, right: 0, front: 0, back: 0 };
   const { nx, ny, margins: m } = layout;
-  const side = (touches: boolean, margin: number) => (touches && margin >= MIN_STRETCH_MARGIN ? floor2(margin + INSET) : 0);
+  const side = (touches: boolean, margin: number) => (touches && margin >= MIN_STRETCH_MARGIN ? Math.min(MAX_STRETCH, floor2(margin + INSET)) : 0);
   return {
     left: side(b.x === 0, m.left),
     right: side(b.x + b.opts.unitsX === nx, m.right),

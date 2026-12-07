@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { computeLayout, DEFAULT_DRAWER, parseLength } from '../src/lib/layout/drawer';
+import { computeLayout, DEFAULT_DRAWER, parseLength, spacerMargins } from '../src/lib/layout/drawer';
 import { packIntoPlates, packPlates, type PackItem, type Placement } from '../src/lib/layout/pack';
 import { DEFAULT_SETUP, planBaseplate, type PrintSetup } from '../src/lib/layout/plan';
 import { axisCuts, enumeratePartitions, minPieces } from '../src/lib/layout/split';
+import { pieceIsVoid } from '../src/lib/geometry/mask';
+import { MAX_STRETCH } from '../src/lib/geometry/placement';
+import { stretchRoom } from '../src/lib/layout/stretch';
 
 describe('computeLayout', () => {
   it('fits the reference drawer (510.5 × 376.5) to a 12 × 8 grid with centered margins', () => {
@@ -25,6 +28,61 @@ describe('computeLayout', () => {
   it('grid mode has no margins', () => {
     const l = computeLayout({ ...DEFAULT_DRAWER, mode: 'grid', gridX: 5, gridY: 4 });
     expect([l.plateW, l.plateD, l.nx, l.ny]).toEqual([210, 168, 5, 4]);
+  });
+
+  it.each([
+    ['right', 4, 5, [0, 128, 0, 0]],
+    ['left', 4, 5, [128, 0, 0, 0]],
+    ['back', 7, 4, [1, 1, 0, 42]],
+    ['front', 7, 4, [1, 1, 42, 0]],
+  ] as const)('reserves one solid strip on the %s while keeping standard cells', (side, nx, ny, margins) => {
+    const l = computeLayout({ ...DEFAULT_DRAWER, width: 296.5, depth: 210.5, edgeStrip: { side, units: 4 } });
+    expect([l.nx, l.ny]).toEqual([nx, ny]);
+    expect([l.margins.left, l.margins.right, l.margins.front, l.margins.back]).toEqual(margins);
+    for (const bounds of [l.xs, l.ys]) expect(bounds.slice(1).every((v, i) => v - bounds[i] === 42)).toBe(true);
+  });
+
+  it('keeps the strip width when switching to half cells, and limits the count to the smallest drawer measurement', () => {
+    const d = { ...DEFAULT_DRAWER, width: 300.5, edgeStrip: { side: 'left' as const, units: 4 }, mask: ['0,0', '6,0'] };
+    expect(computeLayout(d)).toMatchObject({ nx: 4, originX: 132, mask: ['0,0'] });
+    expect(computeLayout({ ...d, halfGrid: true })).toMatchObject({ nx: 8, originX: 132 });
+    expect(computeLayout({ ...d, widthSamples: [105.5] })).toMatchObject({ nx: 2, originX: 21 });
+    expect(computeLayout({ ...d, widthSamples: [40.5] })).toMatchObject({ nx: 0, originX: 40 });
+  });
+
+  it('uses the original fill and grid-unit behavior when a strip setting is inactive', () => {
+    const edgeStrip = { side: 'left' as const, units: 2 };
+    for (const fill of ['fit', 'half', 'spacers'] as const) {
+      const d = { ...DEFAULT_DRAWER, fill };
+      expect(computeLayout({ ...d, edgeStrip })).toEqual(computeLayout(d));
+      expect(spacerMargins({ ...d, edgeStrip })).toEqual(spacerMargins(d));
+    }
+    const grid = { ...DEFAULT_DRAWER, mode: 'grid' as const };
+    expect(computeLayout({ ...grid, edgeStrip })).toEqual(computeLayout(grid));
+  });
+
+  it('tiles a solid strip wider than the printer bed without splitting any receptacle', () => {
+    const layout = computeLayout({ ...DEFAULT_DRAWER, width: 700.5, depth: 84.5, edgeStrip: { side: 'right', units: 2 } });
+    const plan = planBaseplate(layout, { ...DEFAULT_SETUP, bedW: 180, bedD: 180 });
+    expect(plan.error).toBeUndefined();
+    expect(plan.pieces.some(p => p.x0 >= 84 && p.cells.x0 === p.cells.x1)).toBe(true);
+    expect(plan.pieces.every(p => p.x1 - p.x0 <= 160)).toBe(true);
+    expect(plan.pieces.reduce((total, p) => total + (p.x1 - p.x0) * (p.y1 - p.y0), 0)).toBe(700 * 84);
+  });
+
+  it('omits strip-only pieces completely removed by edge notches', () => {
+    const layout = computeLayout({
+      ...DEFAULT_DRAWER, width: 700.5, depth: 84.5, edgeStrip: { side: 'right', units: 2 },
+      mask: ['1,0', '1,1'], maskStyle: 'void',
+    });
+    const plan = planBaseplate(layout, { ...DEFAULT_SETUP, bedW: 180, bedD: 180 }, { skip: p => pieceIsVoid(layout, p) });
+    expect(plan.pieces).toHaveLength(1);
+    expect(plan.pieces[0].x0).toBe(0);
+  });
+
+  it('limits the stretch offered over a wide strip to the supported overhang', () => {
+    const layout = computeLayout({ ...DEFAULT_DRAWER, edgeStrip: { side: 'right', units: 2 } });
+    expect(stretchRoom(layout, { x: 1, y: 1, opts: { unitsX: 1, unitsY: 1 } }).right).toBe(MAX_STRETCH);
   });
 });
 

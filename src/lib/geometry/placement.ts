@@ -35,7 +35,7 @@ export interface BinStretch {
 export const STRETCH_SIDES = ['left', 'right', 'front', 'back'] as const;
 export type StretchSide = (typeof STRETCH_SIDES)[number];
 
-/** Longest stretch kept, mm (a margin is always narrower than one 42 mm cell). */
+/** Longest supported bin-body overhang, mm. */
 export const MAX_STRETCH = 60;
 /**
  * Bottom of the overhang, from the bin's bottom: where the outer wall starts.

@@ -5,6 +5,7 @@ import { binTotalHeight } from '../lib/geometry/bin';
 import { labelCaption } from '../lib/geometry/labelContents';
 import { MAX_CELLS, stretchOf } from '../lib/geometry/placement';
 import { effectiveStretch } from '../lib/layout/stretch';
+import { useUnits } from '../state/store';
 import { binRect, canPlace, occupancy, onBlocked, outOfBounds, withBlocked, type CellRect } from '../lib/bins';
 import { HANDLES, MAX_BIN_UNITS, canMoveGroup, fitResize, nearestBoundary, resizeTarget, type Handle } from '../lib/binLayout';
 import { useLayoutShortcuts } from './useLayoutShortcuts';
@@ -14,6 +15,8 @@ import type { CheckSeverity } from '../lib/printability';
 import { dividerLines } from './dividerLines';
 import { LevelSwitcher, StackBadge, useStackLevels } from './StackLevels';
 import { isTouch, tapSlop, useCoarsePointer, useTouchModes } from './touch';
+import { columnIds, columnOf } from '../lib/stacking';
+import { bagFootprintFits } from '../lib/bagFit';
 import { LayoutTouchBar } from './LayoutTouchBar';
 import { useGridLayers } from './gridLayers';
 import { externalBox, isOwned } from '../lib/external';
@@ -67,8 +70,8 @@ const HANDLE_CURSOR: Record<Handle, string> = {
 const sameRect = (a: CellRect, b: CellRect) => a.x === b.x && a.y === b.y && a.w === b.w && a.d === b.d;
 
 /** "3u", or the height in mm for bins sized in mm. */
-function heightCaption(o: PlacedBin['opts']): string {
-  return o.heightMode && o.heightMode !== 'units' ? `${Math.round(binTotalHeight(o))}mm` : `${o.heightUnits}u`;
+function heightCaption(o: PlacedBin['opts'], fmt: (mm: number) => string): string {
+  return o.container === 'bagDispenser' || (o.heightMode && o.heightMode !== 'units') ? fmt(binTotalHeight(o)) : `${o.heightUnits}u`;
 }
 
 /**
@@ -78,6 +81,7 @@ function heightCaption(o: PlacedBin['opts']): string {
  * whole selection, drag a handle to resize. Keyboard: see useLayoutShortcuts.
  */
 export function BinGridEditor({ layout, bins: drawerBins, selectedIds: selection, onSelect: select, onCreate, onMoveBins, onResize, bed, newBin, marks, printed, tints }: Props) {
+  const { fmt } = useUnits();
   // Stacked bins (StackLevels.tsx): the grid lays out floor bins and shows one level of their stacks.
   const levels = useStackLevels(drawerBins, selection, select);
   const { bins, selectedIds, onSelect } = levels;
@@ -92,7 +96,7 @@ export function BinGridEditor({ layout, bins: drawerBins, selectedIds: selection
   const { nx, ny, pitchX, pitchY, xs, ys, plateW, plateD } = layout;
   const occ = useMemo(() => occupancy(bins, nx, ny), [bins, nx, ny]);
   // Placement checks treat blocked cells (layout.mask) as taken.
-  const blocked = useMemo(() => withBlocked(bins, layout.mask), [bins, layout.mask]);
+  const blocked = useMemo(() => withBlocked(drawerBins, layout.mask), [drawerBins, layout.mask]);
   // Drawn by parts that load later (gridLayers.ts): My bins' drop preview.
   const layers = useGridLayers();
   const hatch = `ge-hatch-${useId().replace(/[^\w-]/g, '')}`;
@@ -196,13 +200,14 @@ export function BinGridEditor({ layout, bins: drawerBins, selectedIds: selection
     if (drag.kind !== 'move' || !drag.moved) return [];
     const dx = drag.cur[0] - drag.start[0];
     const dy = drag.cur[1] - drag.start[1];
-    const ok = canMoveGroup(blocked, drag.ids, dx, dy, nx, ny);
+    const ok = canMoveGroup(blocked, drag.ids, dx, dy, layout);
     return bins.filter((b) => drag.ids.includes(b.id)).map((b) => ({ r: { ...binRect(b), x: b.x + dx, y: b.y + dy }, ok }));
   })();
 
   // Handles show on a single selected bin (and follow it while resizing).
   const single = selectedIds.length === 1 ? bins.find((b) => b.id === selectedIds[0]) : undefined;
-  const handleRect = drag?.kind === 'resize' ? drag.cur : !drag && single ? binRect(single) : null;
+  const resizable = single && !columnOf(drawerBins, single.id).some((b) => b.opts.container === 'bagDispenser');
+  const handleRect = drag?.kind === 'resize' ? drag.cur : !drag && resizable ? binRect(single) : null;
 
   const onDown = (e: React.PointerEvent) => {
     // A second finger never starts a second drag.
@@ -212,7 +217,7 @@ export function BinGridEditor({ layout, bins: drawerBins, selectedIds: selection
     svg.current?.setPointerCapture?.(e.pointerId);
     const additive = e.shiftKey || e.metaKey || e.ctrlKey || multi;
     const handle = (e.target as Element).closest?.('[data-handle]')?.getAttribute('data-handle') as Handle | null;
-    if (handle && single) {
+    if (handle && resizable) {
       const r = binRect(single);
       setDrag({ kind: 'resize', id: single.id, handle, from: r, cur: r });
       return;
@@ -224,7 +229,7 @@ export function BinGridEditor({ layout, bins: drawerBins, selectedIds: selection
       // Grabbing a selected bin drags the whole selection.
       const ids = selectedIds.includes(id) ? selectedIds : additive ? [id, ...selectedIds] : [id];
       if (!selectedIds.includes(id)) onSelect(ids, id);
-      setDrag({ kind: 'move', id, ids, start: c, cur: c, moved: false, additive, toggle: additive && selectedIds.includes(id) });
+      setDrag({ kind: 'move', id, ids: columnIds(drawerBins, ids), start: c, cur: c, moved: false, additive, toggle: additive && selectedIds.includes(id) });
     } else if (c && !additive) {
       setDrag({ kind: 'draw', start: c, cur: c });
     } else {
@@ -344,7 +349,7 @@ export function BinGridEditor({ layout, bins: drawerBins, selectedIds: selection
           const stretched = st.left + st.right + st.front + st.back > 0;
           const r = { x: feet.x - st.left, y: feet.y - st.back, width: feet.width + st.left + st.right, height: feet.height + st.front + st.back };
           const sel = selected.has(b.id);
-          const bad = outOfBounds(b, nx, ny) || onBlocked(b, layout.mask);
+          const bad = outOfBounds(b, nx, ny) || onBlocked(b, layout.mask) || !bagFootprintFits(layout, shown.opts, b.x, b.y);
           // Too big for the printer (e.g. after picking a smaller one): marked until it's shrunk.
           const tooBig = !!bed && placedOvershoot(layout, shown, bed) > 1e-6;
           const fs = Math.min(10, (Math.min(feet.width, feet.height) / 4) | 0) || 6;
@@ -368,7 +373,7 @@ export function BinGridEditor({ layout, bins: drawerBins, selectedIds: selection
                 <line key={k} x1={l.x1} x2={l.x2} y1={sy(l.y1)} y2={sy(l.y2)} />
               ))}
               <text x={r.x + r.width / 2} y={r.y + r.height / 2} fontSize={fs} dominantBaseline="middle" textAnchor="middle">
-                {heightCaption(shown.opts)}
+                {heightCaption(shown.opts, fmt)}
               </text>
               {printed?.[shown.id] && (
                 // Printed already, or printed and changed since (printed.ts); top left, clear of the stack badge and check dot.
