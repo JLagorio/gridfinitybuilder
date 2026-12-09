@@ -36,8 +36,10 @@ const root = resolve(__dirname, '..');
  * the boards' slot patterns, frame, zones and ways to hang, ~636 kB.
  * The boards' own planning loads with the first board too (lib/skadisBoards.ts), and the divider-wall
  * tools with the compartment editor: ~611 kB.
+ * Zip bag dispensers brought it to ~659 kB, and pill containers (their planning, geometry and
+ * fields, like every container type) add ~8 kB: ~667 kB.
  */
-const FIRST_SCREEN_BUDGET = 660_000;
+const FIRST_SCREEN_BUDGET = 675_000;
 const VENDOR = ['react', 'three'];
 
 let out: string;

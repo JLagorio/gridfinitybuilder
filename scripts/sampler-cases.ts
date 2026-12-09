@@ -116,7 +116,7 @@ const pockets = (id: string, more: Partial<BinOptions> = {}): Partial<BinOptions
 // Containers
 // ---------------------------------------------------------------------------
 
-const containers = binGroup('containers', 'Drawer unit, parts box, hopper, tool rack and dispenser, with their main options', [
+const containers = binGroup('containers', 'Drawer unit, parts box, hopper, tool rack, dispenser and pill container, with their main options', [
   { id: 'drawers-default', opts: { unitsX: 2, unitsY: 2, heightUnits: 6, container: 'drawers' } },
   {
     id: 'drawers-tabs-labels-grid',
@@ -148,6 +148,10 @@ const containers = binGroup('containers', 'Drawer unit, parts box, hopper, tool 
   { id: 'dispenser-d-tray', opts: { unitsX: 2, unitsY: 2, heightUnits: 10, container: 'dispenser', containers: { dispenser: { item: 'd', itemD: 34.2, itemL: 61.5, tray: true, ramp: 10 } } } },
   { id: 'dispenser-tape-cutter', opts: { unitsX: 2, unitsY: 2, heightUnits: 6, container: 'dispenser', containers: { dispenser: { style: 'tape', cutter: true } } } },
   { id: 'dispenser-channels-notch', opts: { unitsX: 3, unitsY: 2, heightUnits: 3, container: 'dispenser', containers: { dispenser: { style: 'channel', notch: true, channels: 4 } } } },
+  { id: 'pillbox-default', opts: { unitsX: 1, unitsY: 1, heightUnits: 5, container: 'pillBox' } },
+  { id: 'pillbox-label-raised', opts: { unitsX: 1, unitsY: 2, heightUnits: 6, container: 'pillBox', containers: { pillBox: { labelText: 'Vitamin D\n2000 IU' } } } },
+  { id: 'pillbox-week-engraved', opts: { unitsX: 3, unitsY: 1, heightUnits: 4, container: 'pillBox', containers: { pillBox: { cols: 7, labelText: 'S  M  T  W  T  F  S', labelStyle: 'engraved' } } } },
+  { id: 'pillbox-along-noclick', opts: { unitsX: 1, unitsY: 3, heightUnits: 3, container: 'pillBox', containers: { pillBox: { rows: 3, click: false, textDir: 'along', labelText: 'Ibuprofen' } } } },
 ]);
 
 // ---------------------------------------------------------------------------

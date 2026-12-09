@@ -12,10 +12,10 @@
 import type { MeshData, Wasm } from '../kernel';
 import type { BinCells, BinOptions } from '../bin';
 
-export type ContainerKind = 'bin' | 'vase' | 'drawers' | 'box' | 'hopper' | 'rack' | 'dispenser' | 'bagDispenser';
+export type ContainerKind = 'bin' | 'vase' | 'drawers' | 'box' | 'hopper' | 'rack' | 'dispenser' | 'bagDispenser' | 'pillBox';
 export type ContainerType = Exclude<ContainerKind, 'bin'>;
 
-export const CONTAINER_KINDS: readonly ContainerKind[] = ['bin', 'vase', 'drawers', 'box', 'hopper', 'rack', 'dispenser', 'bagDispenser'];
+export const CONTAINER_KINDS: readonly ContainerKind[] = ['bin', 'vase', 'drawers', 'box', 'hopper', 'rack', 'dispenser', 'bagDispenser', 'pillBox'];
 
 /** An extra printed part of a container (a drawer, a lid, a follower…). */
 export interface ContainerPart {
@@ -24,7 +24,7 @@ export interface ContainerPart {
   index: number;
   name: string;
   /** Which kind of part it counts as (colour in the viewer, the BOM). */
-  kind: 'bin' | 'lid' | 'tray' | 'divider';
+  kind: 'bin' | 'lid' | 'tray' | 'divider' | 'label';
   /** Mesh cache key: must change whenever the part's geometry does. */
   meshKey: string;
   /** Data for `buildPart` (structured-cloneable: it goes to the geometry worker). */
