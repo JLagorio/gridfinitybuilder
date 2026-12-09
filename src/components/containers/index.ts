@@ -7,3 +7,4 @@ import './HopperFields';
 import './RackFields';
 import './DispenserFields';
 import './BagDispenserFields';
+import './TowelFields';

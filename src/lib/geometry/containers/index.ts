@@ -11,3 +11,4 @@ import './hopper';
 import './rack';
 import './dispenser';
 import './bagDispenser';
+import './towel';

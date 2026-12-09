@@ -368,7 +368,6 @@ const NO_LABEL = [
   'stickRack',
   'holster',
   'gripper',
-  'towelHolder',
   'tiltBin',
   'cabinet',
   'swivelTower',
