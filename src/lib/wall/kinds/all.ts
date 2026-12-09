@@ -63,6 +63,7 @@ import './model';
 import './shadowBoard';
 import './toolCradle';
 import './custom';
+import './towelHolder';
 import { kindsLoaded } from '../ready';
 
 kindsLoaded();
