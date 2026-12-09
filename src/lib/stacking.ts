@@ -32,6 +32,7 @@ import { activeContainer } from './geometry/containers';
 import type { BoxOptions } from './geometry/containers/box';
 import type { DrawerUnitOptions } from './geometry/containers/drawers';
 import type { HopperOptions } from './geometry/containers/hopper';
+import { towelLayout, type TowelOptions } from './geometry/containers/towel';
 import { LID_SEAT_DROP, hasLid, lidStackHeight } from './geometry/lid';
 import { isPocketLid } from './geometry/pocketLid';
 import { lipRise } from './geometry/variants';
@@ -281,6 +282,11 @@ export function stackProblem(layout: GridLayout, b: PlacedBin, wall = false): st
     if (c.def.kind === 'drawers') return (c.opts as DrawerUnitOptions).top === 'flat' ? 'Its flat top can’t hold a bin: give it a stacking lip or bin sockets on top.' : null;
     if (c.def.kind === 'box') return (c.opts as BoxOptions).top === 'flat' ? 'Its flat lid can’t hold a bin: give the lid a grid or lip top.' : null;
     if (c.def.kind === 'hopper') return (c.opts as HopperOptions).lip ? null : 'It has no stacking lip.';
+    if (c.def.kind === 'towel') {
+      const t = c.opts as TowelOptions;
+      if (!t.lip) return 'It has no stacking lip.';
+      return towelLayout(b.opts, t).above ? 'Its rolled towels stand above the lip.' : null;
+    }
     return `A ${c.def.label.toLowerCase()} has no stacking lip.`;
   }
   if (!b.opts.lip) return 'It has no stacking lip.';

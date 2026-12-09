@@ -93,6 +93,7 @@ Folding groups say what's set in them, start open when anything in them isn't th
      - **Hopper bin:** an open front with a sloped floor, a front lip with a label slot, and dividers.
      - **Tool rack:** holes for screwdrivers, hex keys and files; slots for pliers; stepped slots for wrenches. Sizes come from presets or a typed list, with optional engraving and lean.
      - **Dispenser:** a gravity-fed magazine for batteries (AA to D, 18650, 21700), a coin-cell stack, a tape-roll holder or a zip-tie channel.
+     - **Towel holder:** dish towels in a drawer. *Rolled* lays rolled-up towels side by side, each in a cradle notched into ribs across the bin (set the roll's diameter); *Folded* files folded towels on edge between dividers (set the slot width, and the dividers' height so your fingers reach in). The rows run front to back or across, and the height is the bin's own, in 7 mm units; rolls that stand above the walls count for the drawer's height. An optional stacking lip.
      - **Zip bag dispenser** has a labeled sliding lid with a pull opening. Under **Bins → Layout → Add bag dispensers…**, choose snack, sandwich, quart, gallon, or all four. Enter the overall height in mm or inches and choose a solid or reduced-filament floor. Snack, sandwich, and quart each take 5 × 2 grid units. Gallon takes 7 × 2 and prints in two interlocking body halves and two lid halves. An empty 7 × 7 grid fits the set with one 1 × 5 strip free.
    - **Each bin has:**
      - height in 7 mm units, or as an inside depth or overall height in mm

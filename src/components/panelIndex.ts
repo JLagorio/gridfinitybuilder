@@ -47,7 +47,7 @@ export const BIN_INDEX: FindEntry[] = [
         id: 'type',
         title: 'Type',
         words: [
-          'container', 'kind', 'plain bin', 'drawer unit', 'chest', 'drawers', 'parts box', 'box', 'hinged lid', 'hopper', 'tool rack', 'dispenser',
+          'container', 'kind', 'plain bin', 'drawer unit', 'chest', 'drawers', 'parts box', 'box', 'hinged lid', 'hopper', 'tool rack', 'dispenser', 'towel', 'dish towel', 'tea towel',
           'vase', 'vase mode', 'spiral', 'spiral vase', 'spiralize', 'single wall', 'one wall', 'fast', 'quick print', 'little filament', 'cheap',
         ],
       },
@@ -65,13 +65,14 @@ export const BIN_INDEX: FindEntry[] = [
   {
     id: 'container',
     title: 'Container options',
-    when: 'for a vase-mode bin, drawer unit, parts box, hopper, tool rack or dispenser (Type)',
+    when: 'for a vase-mode bin, drawer unit, parts box, hopper, tool rack, dispenser or towel holder (Type)',
     words: [
       'vase', 'vase mode', 'spiral', 'spiral vase', 'single wall', 'one wall', 'fast', 'wall line', 'line width', 'slit', 'bottom layers',
       'drawer unit', 'drawers', 'chest', 'pull', 'knob', 'stop', 'parts box', 'box', 'lid', 'hinge', 'latch', 'magnet', 'snap',
       'hopper', 'slope', 'front lip', 'tool rack', 'screwdriver', 'hex key', 'allen', 'file', 'plier', 'wrench', 'spanner', 'lean',
       'engrave', 'dispenser', 'battery', 'coin cell', 'tape', 'zip tie', 'magazine', 'compartments', 'scoop', 'label', 'columns', 'rows',
       'zip bag', 'ziplock', 'ziploc', 'snack', 'sandwich', 'quart', 'gallon', 'overall height', 'reduced filament', 'bag size',
+      'towel', 'dish towel', 'tea towel', 'rolled', 'folded', 'roll diameter', 'slot width', 'divider height', 'cradle',
     ],
   },
   // BinPanel + CompartmentFields: what the bin holds inside.
